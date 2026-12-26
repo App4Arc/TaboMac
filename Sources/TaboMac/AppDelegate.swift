@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
+        if Installer.offer() { return }
+        Installer.quitOthers()
+        let isFirstRun = LoginItem.shared.turnOnOnce()
         addMenuBarIcon()
         switcher.onBegin = { [weak self] in self?.dock.dismiss() }
         dock.isBlocked = { [weak self] in self?.switcher.isActive ?? false }
@@ -28,7 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
                                                name: UserDefaults.didChangeNotification, object: nil)
         checkPermissions()
-        if !tap.isRunning { openSettings() }
+        // The first run shows that it works, and that it opens at login.
+        if !tap.isRunning || isFirstRun { openSettings() }
 
         // Permissions can change at any time, and macOS sends no notice.
         // Stopping the tap when access is taken away matters: a tap without
@@ -60,7 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         dock.update(isAllowed: tap.isRunning)
         if !status.canCapture { previews.removeAll() }
-        if settingsWindow?.isVisible == true { extras.update() }
+        if settingsWindow?.isVisible == true {
+            extras.update()
+            LoginItem.shared.update()
+        }
     }
 
     @objc private func settingsChanged() {
@@ -85,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         extras.update()
+        LoginItem.shared.update()
         if settingsWindow == nil {
             let view = SettingsView(status: status, extras: extras, relaunch: { [weak self] in self?.relaunch() })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))

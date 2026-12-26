@@ -24,6 +24,8 @@ enum Prefs {
     static let lastWindow = "lastWindow"
     static let musicControls = "musicControls"
     static let calendarEvents = "calendarEvents"
+    /// Opening at login was turned on once, or the user chose.
+    static let loginDecided = "loginDecided"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

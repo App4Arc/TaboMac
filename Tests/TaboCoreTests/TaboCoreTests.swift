@@ -778,3 +778,37 @@ final class BroughtBackTests: XCTestCase {
         XCTAssertFalse(p.missing(at: 11, lastSpaceChange: nil))
     }
 }
+
+final class SetupTests: XCTestCase {
+    func testPlaces() {
+        func place(_ path: String) -> LaunchPlace { LaunchPlace(path: path, home: "/Users/me") }
+        XCTAssertEqual(place("/Applications/TaboMac.app"), .applications)
+        XCTAssertEqual(place("/Users/me/Applications/TaboMac.app"), .applications)
+        XCTAssertEqual(place("/Volumes/TaboMac/TaboMac.app"), .temporary)
+        XCTAssertEqual(place("/private/var/folders/ab/T/AppTranslocation/1-2/d/TaboMac.app"), .temporary)
+        XCTAssertEqual(place("/Users/me/Downloads/TaboMac.app"), .temporary)
+        XCTAssertEqual(place("/Users/me/Code/TaboMac/build/TaboMac.app"), .other)
+        XCTAssertEqual(place("/Users/other/Applications/TaboMac.app"), .other)
+    }
+
+    func testPlans() {
+        func plan(_ v: String, _ b: String, over: (String, String)?) -> InstallPlan {
+            InstallPlan(own: .init(version: v, build: b), installed: over.map { .init(version: $0.0, build: $0.1) })
+        }
+        XCTAssertEqual(plan("1.1.0", "10", over: nil), .install)
+        XCTAssertEqual(plan("1.1.0", "10", over: ("1.1.0", "9")), .update)       // 10 is more than 9
+        XCTAssertEqual(plan("1.1.0", "10", over: ("1.0.0", "6")), .update)
+        XCTAssertEqual(plan("1.1.0", "10", over: ("1.1.0", "10")), .reinstall)
+        XCTAssertEqual(plan("1.1.0", "10", over: ("1.1.0", "11")), .goBack)
+        XCTAssertEqual(plan("1.9.0", "30", over: ("1.10.0", "2")), .goBack)
+    }
+
+    func testOpeningAtLoginIsTurnedOnOnceAndOnlyFromApplications() {
+        XCTAssertTrue(StartAtLogin.shouldTurnOn(wasDone: false, place: .applications, status: .off))
+        XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: true, place: .applications, status: .off))
+        XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .applications, status: .on))
+        XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .applications, status: .needsApproval))
+        XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .temporary, status: .off))
+        XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .other, status: .off))
+    }
+}

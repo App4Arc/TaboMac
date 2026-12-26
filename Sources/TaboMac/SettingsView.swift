@@ -54,17 +54,42 @@ final class ExtrasStatus: ObservableObject {
 /// SDKs `@State` is a macro that the Command Line Tools alone cannot build.
 @MainActor
 final class LoginItem: ObservableObject {
-    @Published private(set) var isOn = SMAppService.mainApp.status == .enabled
+    static let shared = LoginItem()
+
+    @Published private(set) var status = LoginItem.current
     @Published private(set) var error: String?
+    var isOn: Bool { status == .on }
+
+    func update() {
+        if status != Self.current { status = Self.current }
+    }
+
+    private static var current: StartAtLogin.Status {
+        switch SMAppService.mainApp.status {
+        case .enabled: .on
+        case .requiresApproval: .needsApproval
+        default: .off
+        }
+    }
+
+    /// The first time the app runs from Applications, and never again. True if
+    /// this was that time.
+    func turnOnOnce() -> Bool {
+        guard StartAtLogin.shouldTurnOn(wasDone: UserDefaults.standard.bool(forKey: Prefs.loginDecided),
+                                        place: Installer.place, status: Self.current) else { return false }
+        set(true)
+        return true
+    }
 
     func set(_ on: Bool) {
+        UserDefaults.standard.set(true, forKey: Prefs.loginDecided)   // even if macOS says no
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             error = nil
         } catch {
             self.error = "macOS didn't allow this: \(error.localizedDescription)"
         }
-        isOn = SMAppService.mainApp.status == .enabled
+        update()
     }
 }
 
@@ -82,7 +107,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.musicControls) private var musicControls = true
     @AppStorage(Prefs.calendarEvents) private var calendarEvents = true
     @AppStorage(Prefs.showHints) private var showHints = true
-    @StateObject private var login = LoginItem()
+    @ObservedObject private var login = LoginItem.shared
 
     var body: some View {
         Form {
@@ -97,12 +122,25 @@ struct SettingsView: View {
                     HStack {
                         Text("Turned it on and still see icons?").foregroundStyle(.secondary)
                         Spacer()
-                        Button("Reopen TaboMac", action: relaunch)
+                        Button("Restart TaboMac", action: relaunch)
                     }
                     .font(.callout)
                 }
             } header: {
                 Text("Permissions")
+            }
+
+            Section("Startup") {
+                Toggle("Open at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
+                if login.status == .needsApproval {
+                    HStack {
+                        Text("macOS has this turned off.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                    .font(.callout)
+                }
+                if let error = login.error { Text(error).font(.callout).foregroundStyle(.red) }
             }
 
             Section("Switcher") {
@@ -113,8 +151,6 @@ struct SettingsView: View {
                 Toggle("Include windows of hidden apps", isOn: $showHidden)
                 Toggle("Include running apps with no window", isOn: $showWindowless)
                 Toggle("Show key hints", isOn: $showHints)
-                Toggle("Open at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
-                if let error = login.error { Text(error).font(.callout).foregroundStyle(.red) }
             }
 
             Section("Closing") {

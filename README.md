@@ -20,11 +20,13 @@ The Mac's own ⌘ Tab only switches between apps. TaboMac shows the windows them
 You need a Mac with **Apple silicon** and **macOS 14 or later**. So far TaboMac has only been tested on macOS 27.3.1.
 
 1. Download **TaboMac.dmg** from the [Releases](https://github.com/mahmudulmashrafe/TaboMac/releases) page and open it.
-2. Drag **TaboMac** onto **Applications**.
-3. Open TaboMac from Applications, not from inside the .dmg.
-4. TaboMac is not notarized by Apple, so macOS blocks it the first time. Close the message, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+2. Double-click **TaboMac** in the window that opens.
+3. TaboMac is not notarized by Apple, so macOS blocks it the first time. Close the message, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+4. Click **Install**. TaboMac copies itself to Applications and starts. If macOS blocks that copy too, allow it the same way.
 
-To update, quit TaboMac from its menu bar icon and do the same again, choosing **Replace**.
+To update, do the same again and click **Update**. The old version goes to the Trash. You can also drag TaboMac onto **Applications** yourself, but then you have to open it from there once.
+
+TaboMac opens by itself when you log in. To change that, turn off **Open at login** in its Settings.
 
 ## Permissions
 
@@ -92,7 +94,7 @@ TaboMac has no network code. Window previews are taken only while the switcher o
 - While a password field is active, macOS hides the keyboard from other apps, so the shortcut does nothing.
 - macOS may show its screen recording dot in the menu bar while previews are taken.
 - Minimized windows, windows of hidden apps and full screen windows on other desktops show their real picture too. If macOS returns a blank one, the last good preview is used, or the app icon.
-- It uses a few undocumented macOS calls to match windows, find them on other Spaces and picture minimized ones (`_AXUIElementGetWindow`, `_AXUIElementCreateWithRemoteToken`, `CGSMainConnectionID`, `CGSCopySpacesForWindows`, `CGSHWCaptureWindowList`), so it can't be sold on the Mac App Store. Distributing it yourself is fine.
+- It uses a few undocumented macOS calls to match windows, find them on other Spaces and picture minimized ones (`_AXUIElementGetWindow`, `_AXUIElementCreateWithRemoteToken`, `CGSMainConnectionID`, `CGSCopySpacesForWindows`, `CGSHWCaptureWindowList`), and one to find where a download really is (`SecTranslocateCreateOriginalPathForURL`), so it can't be sold on the Mac App Store. Distributing it yourself is fine.
 
 ## Build from source
 
@@ -129,5 +131,6 @@ Sources/TaboMac/
   LivePreviews       live window pictures for that panel
   MusicRemote        Spotify and Apple Music, through fixed AppleScripts
   CalendarReader     one day's events (EventKit, read only)
+  Installer          the Install button when opened from the disk image
   SettingsView, Permissions, AppDelegate
 ```
