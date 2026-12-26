@@ -123,7 +123,7 @@ enum Installer {
         let copy = folder.appendingPathComponent(".TaboMac-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: copy) }
         try files.copyItem(at: home, to: copy)
-        guard isGenuine(copy) else { throw Problem.damaged }
+        guard isGenuine(copy), isSameBuild(copy) else { throw Problem.damaged }
 
         let wasRunning = !others.isEmpty
         quitOthers()
@@ -136,7 +136,7 @@ enum Installer {
             do {
                 try files.moveItem(at: copy, to: target)
                 // Again, in case another program changed it since the first check.
-                guard isGenuine(target) else {
+                guard isGenuine(target), isSameBuild(target) else {
                     try? files.removeItem(at: target)
                     throw Problem.damaged
                 }
@@ -148,6 +148,7 @@ enum Installer {
             if wasRunning { _ = try? await start(target) }
             throw error
         }
+        clearDownloadMark(target)
         // Only one stays, or macOS might open the other one later.
         for old in Location.allCases where old != place && files.fileExists(atPath: old.app.path) && !isForeign(old.app) {
             try? files.trashItem(at: old.app, resultingItemURL: nil)
@@ -191,6 +192,32 @@ enum Installer {
               SecCodeCopyDesignatedRequirement(myFile, [], &rule) == errSecSuccess, let rule,
               SecStaticCodeCreateWithPath(app as CFURL, [], &file) == errSecSuccess, let file else { return false }
         return SecStaticCodeCheckValidity(file, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures), rule) == errSecSuccess
+    }
+
+    /// Exactly the app that is running now, down to the last byte of its code.
+    private static func isSameBuild(_ app: URL) -> Bool {
+        func hash(_ app: URL) -> Data? {
+            var file: SecStaticCode?, info: CFDictionary?
+            guard SecStaticCodeCreateWithPath(app as CFURL, [], &file) == errSecSuccess, let file,
+                  SecCodeCopySigningInformation(file, [], &info) == errSecSuccess else { return nil }
+            return (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data
+        }
+        guard let own = hash(home), let other = hash(app) else { return false }
+        return own == other
+    }
+
+    /// macOS marks downloads, and the copy inherits the mark. The user has just
+    /// allowed this very app by opening the installer. With the mark, macOS would
+    /// block it again, and always run it from a hidden folder.
+    ///
+    /// Only for the installed copy, and only once it has passed every check.
+    /// Links are not followed, and other marks stay.
+    private static func clearDownloadMark(_ app: URL) {
+        var paths = [app.path]
+        if let inside = FileManager.default.enumerator(atPath: app.path) {
+            for case let name as String in inside { paths.append(app.path + "/" + name) }
+        }
+        for path in paths { removexattr(path, "com.apple.quarantine", XATTR_NOFOLLOW) }
     }
 
     /// macOS runs some downloads from a hidden folder. This is where the app

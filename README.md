@@ -25,7 +25,7 @@ You need a Mac with **Apple silicon** and **macOS 14 or later**. So far TaboMac 
 4. The setup assistant opens:
    - **Introduction**: what TaboMac does, and its version
    - **Location & Options**: for all users or just you, and whether TaboMac opens at login, shows windows from the Dock, and quits apps with their last window
-   - **Installation**: copies TaboMac and starts it. If macOS blocks that copy too, allow it the same way
+   - **Installation**: copies TaboMac and starts it
    - **Summary**: click **Done**. The installer disk ejects itself
 
 To update, do the same again and click **Update**. The old version goes to the Trash, and your settings stay.
@@ -96,7 +96,8 @@ TaboMac has no network code. Window previews are taken only while the switcher o
 - macOS blocks other programs from loading code into TaboMac or reading its memory (hardened runtime).
 - TaboMac takes no commands from other programs: no web address of its own, no scripting, no options when it is started.
 - An update is installed only if it is intact and signed with the same certificate as the installer. This is checked before and after it is copied.
-- TaboMac never asks for an administrator password, and leaves macOS's own download check in place.
+- macOS marks downloaded apps and blocks them until you click **Open Anyway**. You do that once, for the installer. The installer then clears that mark (`com.apple.quarantine`) from the copy it has just put into Applications, so macOS doesn't ask about it again. It does so only if that copy is intact, signed with the same certificate and exactly the same build as the installer you allowed. Nothing else is touched.
+- TaboMac never asks for an administrator password.
 - It is signed with a certificate made on the developer's Mac, not one from Apple. So macOS can't tell you who made it, and you have to click **Open Anyway**. Download it only from this page.
 
 ## Known limits
