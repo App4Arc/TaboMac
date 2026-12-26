@@ -27,6 +27,7 @@ final class DockPanelController {
     private var pager = DayPager()
     private var showsCalendar = false
     private var looksLeft = 3
+    private var isAsking = false
     private var music: (app: MusicApp, access: MusicAccess.State)?
     private var musicTask: Task<Void, Never>?
     private var opening: Task<Void, Never>?
@@ -96,7 +97,18 @@ final class DockPanelController {
                 return feed(.panel)
             }
         }
-        if let icon, isOn(icon) { feed(.icon(icon.app)) } else { feed(.outside) }
+        guard let icon else { return feed(.outside) }
+        if isOn(icon) { return feed(.icon(icon.app)) }
+        // The icon itself may have moved: a hidden Dock slides, and icons grow
+        // and make room. So ask before calling this outside.
+        guard !isAsking else { return }
+        isAsking = true
+        watcher.look { [weak self] latest in
+            guard let self else { return }
+            isAsking = false
+            self.icon = latest.flatMap { self.isUsable($0) ? $0 : nil }
+            pointerMoved()
+        }
     }
 
     private func pressed() {
@@ -166,6 +178,7 @@ final class DockPanelController {
             watcher.look { [weak self] latest in
                 guard let self, hover.shown == url, let icon = (latest?.app == url ? latest : nil) ?? icon ?? anchor, icon.app == url
                 else { return }
+                if self.icon?.app == url { self.icon = icon }
                 present(icon, music, bundleID)
             }
         }

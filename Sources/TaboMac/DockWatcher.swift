@@ -58,8 +58,8 @@ final class DockWatcher {
 
     /// Asks the Dock now. An icon can still be moving when it is first reported.
     func look(_ done: (@MainActor (DockIcon?) -> Void)? = nil) {
-        guard let list else { return }
-        asked += 1
+        guard let list else { return done?(nil) ?? () }
+        if done == nil { asked += 1 }
         let number = asked
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         queue.async {
