@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func relaunch() {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { app, _ in
+        NSWorkspace.shared.openApplication(at: Installer.home, configuration: config) { app, _ in
             guard app != nil else { return }
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }

@@ -45,6 +45,8 @@ final class SetupModel: ObservableObject {
     @Published private(set) var jobs: [Job] = []
     @Published private(set) var error: String?
     @Published private(set) var isInstalling = false
+    /// Everything is in place, but macOS wants the user's OK to open it.
+    @Published private(set) var needsApproval = false
     @Published var place: Installer.Location
     @Published var opensAtLogin = true
     @Published var showsDock = UserDefaults.standard.bool(forKey: Prefs.dockPreviews)
@@ -68,6 +70,9 @@ final class SetupModel: ObservableObject {
         LastWindowChoice(rawValue: UserDefaults.standard.string(forKey: Prefs.lastWindow) ?? "") ?? .quit
     }
 
+    private var waiting: Task<Void, Never>?
+    private var isOpening = false
+
     var progress: Double { SetupProgress.of(jobs.map(\.state)) }
 
     func go(to next: SetupStep) {
@@ -87,6 +92,7 @@ final class SetupModel: ObservableObject {
         isInstalling = true
         defer { isInstalling = false }
         error = nil
+        needsApproval = false
         jobs = ["Copying TaboMac to \(place == .system ? "Applications" : "your Applications folder")", "Saving your choices", "Starting TaboMac"]
             .enumerated().map { Job(id: $0.offset, title: $0.element) }
         var job = 0
@@ -104,7 +110,7 @@ final class SetupModel: ObservableObject {
 
             job = 2
             mark(2, .running)
-            try await Installer.start(place.app)
+            guard try await Installer.startInstalled(place.app) else { return waitForApproval() }
             try await pause()
             mark(2, .done)
             try await pause()
@@ -113,6 +119,41 @@ final class SetupModel: ObservableObject {
             mark(job, .failed)
             withAnimation { self.error = error.localizedDescription }
         }
+    }
+
+    /// Goes on by itself once the user has allowed TaboMac and it runs.
+    private func waitForApproval() {
+        withAnimation { needsApproval = true }
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard let self, needsApproval else { return }
+                if Installer.isRunning { return finish() }
+            }
+        }
+    }
+
+    /// The user may have allowed it without opening it.
+    func openAgain() async {
+        guard needsApproval, !isOpening else { return }
+        isOpening = true
+        defer { isOpening = false }
+        do {
+            if try await Installer.startInstalled(place.app) { finish() }
+        } catch {
+            needsApproval = false
+            mark(jobs.count - 1, .failed)
+            withAnimation { self.error = error.localizedDescription }
+        }
+    }
+
+    private func finish() {
+        guard needsApproval else { return }
+        waiting?.cancel()
+        needsApproval = false
+        mark(jobs.count - 1, .done)
+        go(to: .done)
     }
 
     private func save() {

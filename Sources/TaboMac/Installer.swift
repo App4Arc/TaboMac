@@ -6,7 +6,10 @@ import TaboCore
 /// starts it there.
 @MainActor
 enum Installer {
-    static var place: LaunchPlace { LaunchPlace(path: Bundle.main.bundlePath, home: NSHomeDirectory()) }
+    /// macOS can run an app from a hidden folder. What counts is where it really
+    /// is, or the installed app would take itself for the installer.
+    static let home = original(of: Bundle.main.bundleURL)
+    static var place: LaunchPlace { LaunchPlace(path: home.path, home: NSHomeDirectory()) }
     enum Location: CaseIterable {
         case system, user
         var folder: URL {
@@ -32,7 +35,7 @@ enum Installer {
     }
 
     private static func isInstaller(_ app: NSRunningApplication) -> Bool {
-        app.bundleURL.map { LaunchPlace(path: $0.path, home: NSHomeDirectory()) } == .temporary
+        app.bundleURL.map { LaunchPlace(path: original(of: $0).path, home: NSHomeDirectory()) } == .temporary
     }
 
     /// Running copies, without a setup assistant that is still open.
@@ -99,10 +102,12 @@ enum Installer {
     // MARK: Installing
 
     enum Problem: LocalizedError {
-        case notWritable, damaged, otherApp
+        case notWritable, damaged, otherApp, didNotStart(String)
         var errorDescription: String? {
             switch self {
             case .notWritable: return "Your account can't change that folder. Go back and choose \"Just me\"."
+            case .didNotStart(let why):
+                return "TaboMac is in Applications, but macOS could not start it (\(why)). Try again, or open it there yourself. If there was an older version, it is in the Trash."
             case .otherApp: return "A different app called TaboMac is in that folder. Move it away, or go back and choose the other folder."
             case .damaged: return "The copy did not pass its check, so nothing was changed. Please download TaboMac again."
             }
@@ -117,7 +122,7 @@ enum Installer {
         guard !isForeign(target) else { throw Problem.otherApp }
         let copy = folder.appendingPathComponent(".TaboMac-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: copy) }
-        try files.copyItem(at: original(of: Bundle.main.bundleURL), to: copy)
+        try files.copyItem(at: home, to: copy)
         guard isGenuine(copy) else { throw Problem.damaged }
 
         let wasRunning = !others.isEmpty
@@ -147,6 +152,28 @@ enum Installer {
         for old in Location.allCases where old != place && files.fileExists(atPath: old.app.path) && !isForeign(old.app) {
             try? files.trashItem(at: old.app, resultingItemURL: nil)
         }
+    }
+
+    /// Not one that is still held back while macOS asks about it.
+    static var isRunning: Bool { others.contains { $0.isFinishedLaunching } }
+
+    /// Whether macOS wants the user's OK before it opens this app: it came from
+    /// the internet and is not notarized.
+    static func needsApproval(_ app: URL) -> Bool {
+        getxattr(app.path, "com.apple.quarantine", nil, 0, 0, 0) > 0
+    }
+
+    /// Starts the installed copy. False if macOS blocked it, which is the
+    /// user's decision and not a fault.
+    static func startInstalled(_ app: URL) async throws -> Bool {
+        var problem: NSError?
+        for attempt in 0..<3 {
+            if attempt > 0 { try await Task.sleep(nanoseconds: 700_000_000) }
+            do { try await start(app); return true } catch { problem = error as NSError }
+            if isRunning { return true }
+            if needsApproval(app) { return false }
+        }
+        throw Problem.didNotStart(problem.map { "\($0.domain) \($0.code)" } ?? "no reason given")
     }
 
     static func start(_ app: URL) async throws {
@@ -179,7 +206,7 @@ enum Installer {
     // MARK: After installing
 
     /// The disk image this copy is on.
-    static var disk: String? { InstallDisk.path(of: original(of: Bundle.main.bundleURL).path) }
+    static var disk: String? { InstallDisk.path(of: home.path) }
 
     private static var wait: NSKeyValueObservation?
 
@@ -199,7 +226,7 @@ enum Installer {
 
     /// Never by force, and only a disk that has the installer on it.
     private static func eject(_ disk: String) {
-        guard InstallDisk.path(of: disk + "/x") == disk, !Bundle.main.bundlePath.hasPrefix(disk + "/"),
+        guard InstallDisk.path(of: disk + "/x") == disk, !home.path.hasPrefix(disk + "/"),
               version(at: URL(fileURLWithPath: disk + "/Install TaboMac.app")) != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             try? NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: disk))

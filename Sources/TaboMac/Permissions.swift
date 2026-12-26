@@ -45,6 +45,9 @@ enum Permissions {
         open("Privacy_ScreenCapture")
     }
 
+    /// Where "Open Anyway" is.
+    static func openSecuritySettings() { open("Security") }
+
     /// For when the user said no before. macOS asks only once.
     static func openAutomationSettings() { open("Privacy_Automation") }
     static func openCalendarSettings() { open("Privacy_Calendars") }

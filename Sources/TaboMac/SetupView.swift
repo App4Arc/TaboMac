@@ -63,6 +63,9 @@ struct SetupView: View {
             case .install:
                 if model.error != nil {
                     primary("Try Again", "arrow.clockwise") { Task { await model.install() } }
+                } else if model.needsApproval {
+                    Button("Open TaboMac") { Task { await model.openAgain() } }.controlSize(.large)
+                    primary("Open Privacy & Security", nil) { Permissions.openSecuritySettings() }
                 } else {
                     primary("Installing…", nil) {}.disabled(true)
                 }
@@ -341,7 +344,7 @@ private struct InstallPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text(model.error == nil ? "Installing TaboMac…" : "Installation didn't finish").font(.system(size: 22, weight: .bold))
+            Text(model.error != nil ? "Installation didn't finish" : model.needsApproval ? "One more step: allow TaboMac" : "Installing TaboMac…").font(.system(size: 22, weight: .bold))
             HStack(spacing: 28) {
                 ring.frame(width: 104, height: 104)
                 VStack(alignment: .leading, spacing: 14) {
@@ -355,6 +358,20 @@ private struct InstallPage: View {
                     }
                 }
             }
+            if model.needsApproval {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("TaboMac is installed. macOS asks for your OK once more, because it is not notarized by Apple.")
+                    Text("1.  If macOS shows a message about TaboMac, click Done in it.")
+                    Text("2.  Click Open Privacy & Security below and scroll down to Security.")
+                    Text("3.  Next to TaboMac, click Open Anyway.")
+                    Text("This window goes on by itself when TaboMac runs.").foregroundStyle(.secondary)
+                }
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.1)))
+            }
             if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))
@@ -364,7 +381,7 @@ private struct InstallPage: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.08)))
             }
         }
-        .task { if model.jobs.isEmpty || model.error != nil { await model.install() } }
+        .task { if model.needsApproval { return }; if model.jobs.isEmpty || model.error != nil { await model.install() } }
     }
 
     @ViewBuilder private func mark(_ state: SetupTaskState) -> some View {
