@@ -1,0 +1,140 @@
+import ServiceManagement
+import SwiftUI
+
+/// Keeps the permission rows in step with System Settings.
+@MainActor
+final class PermissionStatus: ObservableObject {
+    @Published private(set) var access = Permissions.access
+    @Published private(set) var canCapture = Permissions.canCapture
+
+    func update() {
+        let access = Permissions.access, canCapture = Permissions.canCapture
+        if access != self.access { self.access = access }
+        if canCapture != self.canCapture { self.canCapture = canCapture }
+    }
+}
+
+/// The "Open at login" switch. An object rather than `@State`, because in newer
+/// SDKs `@State` is a macro that the Command Line Tools alone cannot build.
+@MainActor
+final class LoginItem: ObservableObject {
+    @Published private(set) var isOn = SMAppService.mainApp.status == .enabled
+    @Published private(set) var error: String?
+
+    func set(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            error = nil
+        } catch {
+            self.error = "macOS didn't allow this: \(error.localizedDescription)"
+        }
+        isOn = SMAppService.mainApp.status == .enabled
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var status: PermissionStatus
+    let relaunch: () -> Void
+
+    @AppStorage(Prefs.shortcut) private var shortcut = Shortcut.option
+    @AppStorage(Prefs.showMinimized) private var showMinimized = true
+    @AppStorage(Prefs.showHidden) private var showHidden = true
+    @AppStorage(Prefs.showWindowless) private var showWindowless = true
+    @AppStorage(Prefs.groupByApp) private var groupByApp = true
+    @AppStorage(Prefs.showHints) private var showHints = true
+    @StateObject private var login = LoginItem()
+
+    var body: some View {
+        Form {
+            Section {
+                PermissionRow(title: Permissions.accessPaneName,
+                              detail: accessDetail, isOn: status.access == .allApps,
+                              action: Permissions.requestAccess)
+                PermissionRow(title: "Screen Recording",
+                              detail: "Optional. Shows live previews instead of app icons. Previews stay in memory on this Mac.",
+                              isOn: status.canCapture, action: Permissions.requestCapture)
+                if !status.canCapture {
+                    HStack {
+                        Text("Turned it on and still see icons?").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Reopen TaboMac", action: relaunch)
+                    }
+                    .font(.callout)
+                }
+            } header: {
+                Text("Permissions")
+            }
+
+            Section("Switcher") {
+                Picker("Shortcut", selection: $shortcut) {
+                    ForEach(Shortcut.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Group windows by app", isOn: $groupByApp)
+                Toggle("Include minimized windows", isOn: $showMinimized)
+                Toggle("Include windows of hidden apps", isOn: $showHidden)
+                Toggle("Include running apps with no window", isOn: $showWindowless)
+                Toggle("Show key hints", isOn: $showHints)
+                Toggle("Open at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
+                if let error = login.error { Text(error).font(.callout).foregroundStyle(.red) }
+            }
+
+            Section("How to use it") {
+                Tip(keys: shortcut.keys, text: "Tap once to go to the previous window")
+                Tip(keys: "Hold", text: "Keep the first key down to see everything. Tab moves on, ⇧ Tab moves back")
+                if groupByApp {
+                    Tip(keys: "↓ or `", text: "Next window of the highlighted app. ` is the key above Tab")
+                    Tip(keys: "1–9", text: "Highlight that window of the app. The numbers are on the previews")
+                    Tip(keys: "← →", text: "Move between apps. You can also click any preview")
+                } else {
+                    Tip(keys: "← ↑ ↓ →", text: "Move around. The mouse works too")
+                }
+                Tip(keys: "W", text: "Close the highlighted window")
+                Tip(keys: "M", text: "Minimize it, or bring it back")
+                Tip(keys: "Esc", text: "Stay where you are")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 500, height: 760)
+    }
+
+    private var accessDetail: String {
+        switch status.access {
+        case .allApps: return "Lets TaboMac catch the shortcut and switch windows."
+        case .denied: return "Required. " + Permissions.accessHelp
+        case .someApps: return "TaboMac can only see some of your apps. " + Permissions.accessHelp
+        }
+    }
+}
+
+private struct PermissionRow: View {
+    let title: String
+    let detail: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: isOn ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(isOn ? .green : .orange)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if !isOn { Button("Allow…", action: action) }
+        }
+    }
+}
+
+private struct Tip: View {
+    let keys: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(keys).fontWeight(.semibold).frame(width: 80, alignment: .leading)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+}

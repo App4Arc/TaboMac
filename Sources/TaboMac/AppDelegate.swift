@@ -1,0 +1,95 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let tap = KeyboardTap()
+    private let store = WindowStore()
+    private let status = PermissionStatus()
+    private lazy var switcher = SwitcherController(store: store, tap: tap)
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private var permissionTimer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Prefs.registerDefaults()
+        addMenuBarIcon()
+        _ = switcher
+        tap.setTriggers(Shortcut.current.triggers)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
+                                               name: UserDefaults.didChangeNotification, object: nil)
+        checkPermissions()
+        if !tap.isRunning { openSettings() }
+
+        // Permissions can change at any time, and macOS sends no notice.
+        // Stopping the tap when access is taken away matters: a tap without
+        // permission can make the whole keyboard feel stuck.
+        let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkPermissions() }
+        }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
+    }
+
+    /// Opening the app again shows Settings, since there is no Dock icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
+    private func checkPermissions() {
+        status.update()
+        if status.access == .denied {
+            if tap.isRunning {
+                switcher.cancel()
+                tap.stop()
+                store.stop()
+            }
+        } else if !tap.isRunning, tap.start() {
+            store.start()
+        }
+        if !status.canCapture { switcher.forgetPreviews() }
+    }
+
+    @objc private func settingsChanged() {
+        DispatchQueue.main.async { [self] in tap.setTriggers(Shortcut.current.triggers) }
+    }
+
+    // MARK: Menu bar
+
+    private func addMenuBarIcon() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "TaboMac")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit TaboMac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let view = SettingsView(status: status, relaunch: { [weak self] in self?.relaunch() })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "TaboMac"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.orderFrontRegardless()
+    }
+
+    private func relaunch() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { app, _ in
+            guard app != nil else { return }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+}
