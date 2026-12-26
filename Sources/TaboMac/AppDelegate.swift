@@ -6,7 +6,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let tap = KeyboardTap()
     private let store = WindowStore()
     private let status = PermissionStatus()
-    private lazy var switcher = SwitcherController(store: store, tap: tap)
+    private let extras = ExtrasStatus()
+    private let previews = Previews()
+    private lazy var switcher = SwitcherController(store: store, tap: tap, previews: previews)
+    private lazy var dock = DockPanelController(store: store, previews: previews)
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var permissionTimer: Timer?
@@ -14,7 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
         addMenuBarIcon()
-        _ = switcher
+        switcher.onBegin = { [weak self] in self?.dock.dismiss() }
+        dock.isBlocked = { [weak self] in self?.switcher.isActive ?? false }
+        store.onUpdate = { [weak self] in
+            self?.switcher.storeUpdated()
+            self?.dock.storeUpdated()
+        }
         tap.setTriggers(Shortcut.current.triggers)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
                                                name: UserDefaults.didChangeNotification, object: nil)
@@ -49,11 +57,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if !tap.isRunning, tap.start() {
             store.start()
         }
-        if !status.canCapture { switcher.forgetPreviews() }
+        dock.update(isAllowed: tap.isRunning)
+        if !status.canCapture { previews.removeAll() }
+        if settingsWindow?.isVisible == true { extras.update() }
     }
 
     @objc private func settingsChanged() {
-        DispatchQueue.main.async { [self] in tap.setTriggers(Shortcut.current.triggers) }
+        DispatchQueue.main.async { [self] in 
+            tap.setTriggers(Shortcut.current.triggers)
+            dock.update(isAllowed: tap.isRunning)
+        }
     }
 
     // MARK: Menu bar
@@ -70,8 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        extras.update()
         if settingsWindow == nil {
-            let view = SettingsView(status: status, relaunch: { [weak self] in self?.relaunch() })
+            let view = SettingsView(status: status, extras: extras, relaunch: { [weak self] in self?.relaunch() })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "TaboMac"
             window.styleMask = [.titled, .closable]

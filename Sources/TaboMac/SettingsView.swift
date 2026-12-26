@@ -14,6 +14,41 @@ final class PermissionStatus: ObservableObject {
     }
 }
 
+/// The permissions for the extras in the Dock panel. Looked at only while
+/// Settings is open.
+@MainActor
+final class ExtrasStatus: ObservableObject {
+    @Published private(set) var calendar = CalendarReader.Access.notAsked
+    /// Of the music apps that are running. macOS can't say for others.
+    @Published private(set) var music: [MusicApp: MusicAccess.State] = [:]
+
+    func update() {
+        let calendar = CalendarReader.access
+        if calendar != self.calendar { self.calendar = calendar }
+        Task {
+            var music: [MusicApp: MusicAccess.State] = [:]
+            for app in MusicApp.allCases {
+                let access = await MusicAccess.check(app)
+                if access != .notRunning { music[app] = access }
+            }
+            if music != self.music { self.music = music }
+        }
+    }
+
+    func allowCalendar() {
+        if calendar == .denied { return Permissions.openCalendarSettings() }
+        CalendarReader.ask { [weak self] in self?.update() }
+    }
+
+    func allow(_ app: MusicApp) {
+        if music[app] == .denied { return Permissions.openAutomationSettings() }
+        Task {
+            _ = await MusicAccess.check(app, ask: true)
+            update()
+        }
+    }
+}
+
 /// The "Open at login" switch. An object rather than `@State`, because in newer
 /// SDKs `@State` is a macro that the Command Line Tools alone cannot build.
 @MainActor
@@ -34,13 +69,16 @@ final class LoginItem: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var status: PermissionStatus
+    @ObservedObject var extras: ExtrasStatus
     let relaunch: () -> Void
 
     @AppStorage(Prefs.shortcut) private var shortcut = Shortcut.option
     @AppStorage(Prefs.showMinimized) private var showMinimized = true
     @AppStorage(Prefs.showHidden) private var showHidden = true
     @AppStorage(Prefs.showWindowless) private var showWindowless = true
-    @AppStorage(Prefs.groupByApp) private var groupByApp = true
+    @AppStorage(Prefs.dockPreviews) private var dockPreviews = true
+    @AppStorage(Prefs.musicControls) private var musicControls = true
+    @AppStorage(Prefs.calendarEvents) private var calendarEvents = true
     @AppStorage(Prefs.showHints) private var showHints = true
     @StateObject private var login = LoginItem()
 
@@ -69,7 +107,6 @@ struct SettingsView: View {
                 Picker("Shortcut", selection: $shortcut) {
                     ForEach(Shortcut.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Group windows by app", isOn: $groupByApp)
                 Toggle("Include minimized windows", isOn: $showMinimized)
                 Toggle("Include windows of hidden apps", isOn: $showHidden)
                 Toggle("Include running apps with no window", isOn: $showWindowless)
@@ -78,16 +115,28 @@ struct SettingsView: View {
                 if let error = login.error { Text(error).font(.callout).foregroundStyle(.red) }
             }
 
+            Section {
+                Toggle("Show windows when pointing at an app in the Dock", isOn: $dockPreviews)
+                Toggle("Music controls for Spotify and Apple Music", isOn: $musicControls).disabled(!dockPreviews)
+                if dockPreviews, musicControls {
+                    ForEach(MusicApp.allCases.filter { extras.music[$0] != nil && extras.music[$0] != .allowed }, id: \.self) { app in
+                        PermissionRow(title: "Control \(app.name)", detail: "macOS asks once for each app.", isOn: false,
+                                      action: { extras.allow(app) })
+                    }
+                }
+                Toggle("Events for Calendar", isOn: $calendarEvents).disabled(!dockPreviews)
+                if dockPreviews, calendarEvents, extras.calendar != .allowed {
+                    PermissionRow(title: "Calendar access", detail: "Events are read only while they are shown, and never stored.",
+                                  isOn: false, action: extras.allowCalendar)
+                }
+            } header: {
+                Text("Dock")
+            }
+
             Section("How to use it") {
                 Tip(keys: shortcut.keys, text: "Tap once to go to the previous window")
                 Tip(keys: "Hold", text: "Keep the first key down to see everything. Tab moves on, ⇧ Tab moves back")
-                if groupByApp {
-                    Tip(keys: "↓ or `", text: "Next window of the highlighted app. ` is the key above Tab")
-                    Tip(keys: "1–9", text: "Highlight that window of the app. The numbers are on the previews")
-                    Tip(keys: "← →", text: "Move between apps. You can also click any preview")
-                } else {
-                    Tip(keys: "← ↑ ↓ →", text: "Move around. The mouse works too")
-                }
+                Tip(keys: "← ↑ ↓ →", text: "Move around. The mouse works too")
                 Tip(keys: "W", text: "Close the highlighted window")
                 Tip(keys: "M", text: "Minimize it, or bring it back")
                 Tip(keys: "Esc", text: "Stay where you are")

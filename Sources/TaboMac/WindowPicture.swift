@@ -25,7 +25,9 @@ enum WindowPicture {
     /// ScreenCaptureKit is asked first. It refuses some windows that do exist,
     /// above all full screen ones on another Space (error -3811), so every miss
     /// goes on to the window server.
-    static func take(_ wanted: Wanted, _ window: SCWindow?, height: CGFloat,
+    ///
+    /// `sharp` is for pictures that are kept. Live ones are small and frequent.
+    static func take(_ wanted: Wanted, _ window: SCWindow?, height: CGFloat, sharp: Bool = true,
                      log: ((Attempt) -> Void)? = nil) async -> CGImage? {
         func attempt(_ method: String, _ result: Attempt.Result, _ image: CGImage?, _ error: String?, _ start: Date) {
             log?(Attempt(method: method, result: result, error: error, width: image?.width ?? 0, height: image?.height ?? 0,
@@ -47,7 +49,7 @@ enum WindowPicture {
         }
         if Task.isCancelled { return nil }
         start = Date()
-        guard let image = fromWindowServer(wanted.id) else {
+        guard let image = fromWindowServer(wanted.id, sharp: sharp) else {
             attempt("windowServer", .failed, nil, nil, start)
             return nil
         }
@@ -123,11 +125,11 @@ enum WindowPicture {
 
     /// The second way, for windows ScreenCaptureKit leaves out or shows blank.
     /// Not a public call. Nil if macOS drops it, refuses, or has nothing to show.
-    static func fromWindowServer(_ id: CGWindowID) -> CGImage? {
+    static func fromWindowServer(_ id: CGWindowID, sharp: Bool = true) -> CGImage? {
         guard let calls else { return nil }
-        let ignoreClip: UInt32 = 1 << 11, bestResolution: UInt32 = 1 << 8
+        let ignoreClip: UInt32 = 1 << 11, bestResolution: UInt32 = 1 << 8, onePixelPerPoint: UInt32 = 1 << 9
         var id = id
-        let list = calls.capture(calls.connection(), &id, 1, ignoreClip | bestResolution)?.takeRetainedValue()
+        let list = calls.capture(calls.connection(), &id, 1, ignoreClip | (sharp ? bestResolution : onePixelPerPoint))?.takeRetainedValue()
         guard let first = (list as? [AnyObject])?.first, CFGetTypeID(first) == CGImage.typeID else { return nil }
         return (first as! CGImage)
     }

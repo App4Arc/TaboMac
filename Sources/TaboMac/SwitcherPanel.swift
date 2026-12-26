@@ -1,13 +1,10 @@
 import AppKit
-import TaboCore
 import SwiftUI
+import TaboCore
 
-/// The floating window. It never takes focus from the app you are in.
-final class SwitcherPanel: NSPanel {
-    let surface: SwitcherSurface
-
-    init(model: SwitcherModel) {
-        surface = SwitcherSurface(model: model)
+/// A floating window that never takes focus from the app you are in.
+final class FloatingPanel: NSPanel {
+    init(surface: PanelSurface) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         contentView = surface
         isOpaque = false
@@ -25,32 +22,25 @@ final class SwitcherPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Blurred background plus mouse handling. The cards are drawn by SwiftUI, but
-/// all mouse events land here, because the panel is never the active window.
-final class SwitcherSurface: NSVisualEffectView {
-    var onHover: ((Int) -> Void)?
-    var onClick: ((Int, _ onCloseButton: Bool) -> Void)?
-    /// A click on the "+3" cell of a card.
-    var onMore: ((_ card: Int) -> Void)?
-    private let model: SwitcherModel
-
-    init(model: SwitcherModel) {
-        self.model = model
+/// Blurred background plus mouse handling. The contents are drawn by SwiftUI,
+/// but all mouse events land here, because the panel is never the active window.
+class PanelSurface: NSVisualEffectView {
+    init(_ view: some View, radius: CGFloat) {
         super.init(frame: .zero)
         material = .hudWindow
         blendingMode = .behindWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 18
+        layer?.cornerRadius = radius
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
 
-        let host = NSHostingView(rootView: SwitcherView(model: model))
+        let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         host.frame = bounds
         host.autoresizingMask = [.width, .height]
         addSubview(host)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
 
@@ -58,33 +48,41 @@ final class SwitcherSurface: NSVisualEffectView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    /// The pointer with a top-left origin.
+    func point(of event: NSEvent) -> CGPoint {
+        let p = convert(event.locationInWindow, from: nil)
+        return CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+    }
+}
+
+final class SwitcherSurface: PanelSurface {
+    var onHover: ((Int) -> Void)?
+    var onClick: ((Int, _ onCloseButton: Bool) -> Void)?
+    private let model: SwitcherModel
+
+    init(model: SwitcherModel) {
+        self.model = model
+        super.init(SwitcherView(model: model), radius: 18)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
 
     override func mouseMoved(with event: NSEvent) {
         // Ignore the pointer simply being where the panel appeared.
-        guard event.deltaX != 0 || event.deltaY != 0, let point = point(of: event), case .window(let index)? = hit(point) else { return }
+        guard event.deltaX != 0 || event.deltaY != 0, let point = content(event),
+              let index = model.layout.index(at: point) else { return }
         onHover?(index)
     }
 
-    override func mouseDown(with event: NSEvent) {}
-
     override func mouseUp(with event: NSEvent) {
-        guard let point = point(of: event) else { return }
-        switch hit(point) {
-        case .window(let index)?:
-            let close = model.layout.closeButton(of: index, first: model.slide)
-            onClick?(index, index == model.selected && close?.contains(point) == true)
-        case .more(let card)?: onMore?(card)
-        case nil: break
-        }
+        guard let point = content(event), let index = model.layout.index(at: point) else { return }
+        onClick?(index, index == model.selected && model.layout.closeButton(of: index)?.contains(point) == true)
     }
 
-    private func hit(_ point: CGPoint) -> CardLayout.Hit? {
-        model.layout.hit(at: point, selected: model.selected, first: model.slide)
-    }
-
-    /// The pointer in content coordinates (top-left origin). Nil below the cards.
-    private func point(of event: NSEvent) -> CGPoint? {
-        let p = convert(event.locationInWindow, from: nil)
-        return model.layout.contentPoint(CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y), scroll: model.scroll)
+    /// The pointer in content coordinates. Nil below the cards.
+    private func content(_ event: NSEvent) -> CGPoint? {
+        model.layout.contentPoint(point(of: event), scroll: model.scroll)
     }
 }

@@ -93,6 +93,15 @@ final class WindowStore {
         return windows + (defaults.bool(forKey: Prefs.showWindowless) ? windowless : [])
     }
 
+    /// Every window of some processes, also minimized and hidden ones, most
+    /// recently used first. Including one that macOS lets us see but not reach.
+    func windows(of pids: Set<pid_t>) -> [WindowItem] {
+        let mine = items.filter { pids.contains($0.pid) }
+        let byID = Dictionary(mine.compactMap { item in item.window.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
+        return order.sort(mine.compactMap(\.window), fallback: stacking).compactMap { byID[$0] }
+            + windowless.filter { pids.contains($0.pid) && $0.isElsewhere }
+    }
+
     func bringForward(_ item: WindowItem) {
         if let window = item.window {
             order.touch(window)

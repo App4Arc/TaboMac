@@ -24,6 +24,17 @@ extension AXUIElement {
         return (v as! AXUIElement)
     }
 
+    func elements(_ attribute: String) -> [AXUIElement] { value(attribute).value as? [AXUIElement] ?? [] }
+
+    /// Position and size, counted from the top left of the first screen.
+    var frame: CGRect? {
+        guard let p = value(kAXPositionAttribute).value, CFGetTypeID(p) == AXValueGetTypeID(),
+              let s = value(kAXSizeAttribute).value, CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(p as! AXValue, .cgPoint, &origin), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
     @discardableResult
     func set(_ attribute: String, _ flag: Bool) -> Bool {
         AXUIElementSetAttributeValue(self, attribute as CFString, flag ? kCFBooleanTrue : kCFBooleanFalse) == .success

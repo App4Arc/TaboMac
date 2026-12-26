@@ -22,8 +22,6 @@ struct WindowItem: Identifiable, Equatable {
 
     /// Apps without a window use negative numbers, so they never clash with windows.
     var id: Int64 { window.map(Int64.init) ?? -Int64(pid) }
-
-    var aspect: CGFloat { size.height > 0 ? size.width / size.height : 1.6 }
 }
 
 struct AppRef: Sendable {

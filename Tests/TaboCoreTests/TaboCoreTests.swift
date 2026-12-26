@@ -60,28 +60,13 @@ final class KeyLogicTests: XCTestCase {
         XCTAssertNil(k.handle(KeyInput(.down, KeyCode.w, .option, isRepeat: true)).action)
     }
 
-    func testKeyAboveTabStepsThroughWindowsOnlyWhileOpen() {
-        for key in [KeyCode.grave, KeyCode.section] {
-            for mods in [.command, .option] as [Modifiers] {
-                var k = KeyLogic(triggers: [.option, .command])
-                XCTAssertFalse(k.handle(KeyInput(.down, key, mods)).swallow)
-                XCTAssertFalse(k.handle(KeyInput(.up, key, mods)).swallow)
-                _ = k.handle(KeyInput(.down, KeyCode.tab, mods))
-                let r = k.handle(KeyInput(.down, key, mods))
-                XCTAssertEqual(r.action, .stepWindow(backwards: false)); XCTAssertTrue(r.swallow)
-                XCTAssertEqual(k.handle(KeyInput(.down, key, mods.union(.shift))).action, .stepWindow(backwards: true))
-            }
-        }
-    }
-
-    func testNumbersPickOnlyWhileOpen() {
-        XCTAssertEqual(KeyCode.digits.count, 18)
-        for (key, number) in KeyCode.digits {
+    func testOtherKeysDoNothingWhileOpen() {
+        for key in [Int64(50), 10, 18, 83] {   // the key above Tab, and digits
             var k = KeyLogic()
             XCTAssertFalse(k.handle(KeyInput(.down, key, .option)).swallow)
             _ = k.handle(KeyInput(.down, KeyCode.tab, .option))
             let r = k.handle(KeyInput(.down, key, .option))
-            XCTAssertEqual(r.action, .pickWindow(number)); XCTAssertTrue(r.swallow)
+            XCTAssertNil(r.action); XCTAssertTrue(r.swallow)
         }
     }
 
@@ -137,48 +122,104 @@ final class OrderTests: XCTestCase {
 final class LayoutTests: XCTestCase {
     let m = CardLayout.Metrics(maxWidth: 1300, maxHeight: 720)
 
-    func testCardsStayInsideAndNeverOverlap() {
-        for n in 1...60 {
-            let aspects = (0..<n).map { CGFloat([1.6, 0.5, 1.0, 3.5, 1.33, 0][$0 % 6]) }
-            let l = CardLayout(groups: aspects.map { [$0] }, metrics: m)
-            XCTAssertEqual(l.cards.count, n)
-            XCTAssertEqual(l.rows.flatMap { Array($0) }, Array(0..<n))
-            XCTAssertLessThanOrEqual(l.size.width, m.maxWidth)
-            XCTAssertLessThanOrEqual(l.size.height, m.maxHeight)
-            let bounds = CGRect(x: 0, y: 0, width: l.size.width, height: l.contentHeight)
-            for (i, f) in l.cards.map(\.frame).enumerated() {
-                XCTAssertTrue(bounds.contains(f))
-                for g in l.cards[(i + 1)...].map(\.frame) { XCTAssertFalse(f.intersects(g)) }
-                let s = l.scroll(toShow: i, from: 0)
-                XCTAssertGreaterThanOrEqual(f.minY, s)
-                XCTAssertLessThanOrEqual(f.maxY, s + l.size.height)
+    func testCardsAreEqualStayInsideAndNeverOverlap() {
+        for width in [CGFloat(420), 1300] {
+            for n in 1...60 {
+                var m = CardLayout.Metrics(maxWidth: width, maxHeight: 720)
+                m.footer = 28
+                let l = CardLayout(groups: Array(repeating: 1, count: n), metrics: m)
+                XCTAssertEqual(l.cards.count, n)
+                XCTAssertEqual(Set(l.cards.map { "\($0.size)" }).count, 1)
+                XCTAssertEqual(l.rows.flatMap { Array($0) }, Array(0..<n))
+                XCTAssertLessThanOrEqual(l.size.width, width)
+                XCTAssertLessThanOrEqual(l.size.height, 720)
+                XCTAssertTrue(CGRect(origin: .zero, size: l.cards[0].size).contains(l.previewFrame))
+                let bounds = CGRect(x: 0, y: 0, width: l.size.width, height: l.contentHeight)
+                for (i, f) in l.cards.enumerated() {
+                    XCTAssertTrue(bounds.contains(f))
+                    for g in l.cards[(i + 1)...] { XCTAssertFalse(f.intersects(g)) }
+                    let s = l.scroll(toShow: i, from: 0)
+                    XCTAssertGreaterThanOrEqual(f.minY, s)
+                    XCTAssertLessThanOrEqual(f.maxY, s + l.viewport)
+                    XCTAssertEqual(l.index(at: CGPoint(x: f.midX, y: f.midY)), i)
+                    XCTAssertTrue(l.closeButton(of: i).map { f.contains($0) } ?? false)
+                }
             }
         }
     }
 
-    func testFewWindowsUseBigPreviewsAndManyShrink() {
-        XCTAssertEqual(CardLayout(groups: [[1.6], [1.6]], metrics: m).previewHeight, m.tallest)
-        XCTAssertLessThan(CardLayout(groups: Array(repeating: [1.6], count: 20), metrics: m).previewHeight, m.tallest)
+    func testFewWindowsUseBigPreviewsAndManyShrinkThenScroll() {
+        func layout(_ n: Int) -> CardLayout { CardLayout(groups: Array(repeating: 1, count: n), metrics: m) }
+        XCTAssertEqual(layout(2).previewSize.height, m.tallest)
+        XCTAssertLessThan(layout(20).previewSize.height, m.tallest)
+        XCTAssertEqual(layout(20).furthestScroll, 0)
+        XCTAssertEqual(layout(60).previewSize.height, m.shortest)
+        XCTAssertGreaterThan(layout(60).furthestScroll, 0)
+        XCTAssertEqual(CardLayout(groups: [], metrics: m).cards, [])
     }
 
-    func testArrows() {
-        let l = CardLayout(groups: Array(repeating: [1.6], count: 7), metrics: m)
-        XCTAssertGreaterThan(l.rows.count, 1)
+    func testRowsAreEven() {
+        // Three and two, not four and one.
+        let l = CardLayout(groups: [1, 1, 1, 1, 1], metrics: .init(maxWidth: 1420, maxHeight: 900))
+        XCTAssertEqual(l.rows, [0..<3, 3..<5])
+    }
+
+    func testTraysTieTheWindowsOfOneAppTogether() {
+        for sizes in [[1, 3, 1], [2, 2, 2], [1, 9, 1, 4], [7]] {
+            let l = CardLayout(groups: sizes, metrics: m)
+            var first = 0, covered: Set<Int> = []
+            for n in sizes {
+                if n > 1 { covered.formUnion(first..<(first + n)) }
+                first += n
+            }
+            for (i, card) in l.cards.enumerated() {
+                XCTAssertEqual(l.trays.filter { $0.contains(card) }.count, covered.contains(i) ? 1 : 0)
+                XCTAssertEqual(l.trays.filter { $0.intersects(card) }.count, covered.contains(i) ? 1 : 0)
+            }
+            for (i, a) in l.trays.enumerated() { for b in l.trays[(i + 1)...] { XCTAssertFalse(a.intersects(b)) } }
+        }
+        XCTAssertEqual(CardLayout(groups: [1, 1], metrics: m).trays, [])
+    }
+
+    func testTabAndArrows() {
+        let l = CardLayout(groups: [3, 1, 2, 1], metrics: m)   // four and three
+        XCTAssertEqual(l.rows, [0..<4, 4..<7])
+        XCTAssertEqual((0..<7).map { l.step(from: $0, backwards: false) }, [1, 2, 3, 4, 5, 6, 0])
+        XCTAssertEqual(l.step(from: 0, backwards: true), 6)
         XCTAssertEqual(l.neighbor(of: 6, .right), 0)
         XCTAssertEqual(l.neighbor(of: 0, .left), 6)
-        let below = l.neighbor(of: 0, .down)
-        XCTAssertTrue(l.rows[1].contains(below))
-        XCTAssertTrue(l.rows[0].contains(l.neighbor(of: below, .up)))
+        XCTAssertEqual(l.neighbor(of: 1, .down), 5)
+        XCTAssertEqual(l.neighbor(of: 5, .up), 1)
+        XCTAssertEqual(l.neighbor(of: 5, .down), 1)
+        XCTAssertEqual(l.neighbor(of: 3, .down), 6)   // nothing right below
         XCTAssertEqual(CardLayout().neighbor(of: 0, .down), 0)
+    }
+
+    func testFooterIsNeverACard() {
+        var m = m
+        m.footer = 28
+        let l = CardLayout(groups: [2, 1], metrics: m)
+        XCTAssertEqual(l.viewport, l.size.height - 28)
+        XCTAssertNil(l.contentPoint(CGPoint(x: 50, y: l.viewport + 1), scroll: 0))
+        XCTAssertEqual(l.contentPoint(CGPoint(x: 50, y: 30), scroll: 12), CGPoint(x: 50, y: 42))
     }
 }
 
 final class GroupTests: XCTestCase {
-    let m = CardLayout.Metrics(maxWidth: 1300, maxHeight: 720)
+    private let recent = [(1, "Safari"), (2, "Mail"), (3, "Safari"), (4, "Notes"), (5, "Mail"), (6, "Safari")]
 
-    func testLastUsedWindowLeadsItsApp() {
-        let recent = [(1, "Safari"), (2, "Mail"), (3, "Safari"), (4, "Notes"), (5, "Mail"), (6, "Safari")]
+    func testAppsByLastUseThenTheirWindowsByLastUse() {
         XCTAssertEqual(AppGroups.arrange(recent, by: \.1).map { $0.map(\.0) }, [[1, 3, 6], [2, 5], [4]])
+    }
+
+    func testStartIsThePreviousWindowWhereverItIsShown() {
+        let shown = [1, 3, 6, 2, 5, 4, -9]   // -9 is an app without a window
+        let ids = recent.map(\.0)
+        XCTAssertEqual(AppGroups.start(recent: ids, shown: shown, firstIsInUse: true, backwards: false), 3)
+        XCTAssertEqual(AppGroups.start(recent: ids, shown: shown, firstIsInUse: false, backwards: false), 0)
+        XCTAssertEqual(AppGroups.start(recent: ids, shown: shown, firstIsInUse: true, backwards: true), 5)
+        XCTAssertEqual(AppGroups.start(recent: [], shown: [-9], firstIsInUse: false, backwards: true), 0)
+        XCTAssertEqual(AppGroups.start(recent: [Int](), shown: [], firstIsInUse: true, backwards: false), 0)
     }
 
     func testSelectionAfterAWindowCloses() {
@@ -187,122 +228,264 @@ final class GroupTests: XCTestCase {
             return AppGroups.selection(after: old.map { (id: $0.0, app: $0.1) }, selected: selected,
                                        in: new.map { (id: $0.0, app: $0.1) })
         }
-        XCTAssertEqual(after([(2, "A"), (3, "A"), (4, "B")], selected: 0), 0)   // the next one is promoted
+        XCTAssertEqual(after([(2, "A"), (3, "A"), (4, "B")], selected: 0), 0)
         XCTAssertEqual(after([(1, "A"), (2, "A"), (4, "B")], selected: 2), 1)   // stays with the app
         XCTAssertEqual(after([(2, "A"), (3, "A"), (4, "B")], selected: 3), 2)   // same window, new place
         XCTAssertEqual(after([(4, "B")], selected: 1), 0)
         XCTAssertEqual(after([], selected: 1), 0)
     }
+}
 
-    func testCellsPerCard() {
-        let l = CardLayout(groups: [1, 2, 4, 7, 8, 12].map { Array(repeating: 1.6, count: $0) },
-                           metrics: .init(maxWidth: 3000, maxHeight: 2000))
-        XCTAssertEqual(l.cards.map(\.cells.count), [0, 1, 3, 6, 6, 6])
-        XCTAssertEqual((0..<6).map { l.tiles(in: $0).count }, [0, 1, 3, 6, 5, 5])
-        XCTAssertEqual((0..<6).map { l.more(in: $0)?.count ?? 0 }, [0, 0, 0, 0, 2, 6])
-        // Every card is as tall as one with a single window.
-        XCTAssertEqual(Set(l.cards.map(\.frame.height)).count, 1)
+final class DockHoverTests: XCTestCase {
+    typealias Hover = DockHover<String>
+
+    private func opened(_ app: String = "A") -> Hover {
+        var h = Hover()
+        _ = h.handle(.icon(app), at: 0)
+        _ = h.tick(at: 1)
+        return h
     }
 
-    func testEverythingFitsAndIsClickedWhereItIsDrawn() {
-        for width in [CGFloat(700), 1300] {
-            for n in 1...40 {
-                let sizes = [n, 1, n % 5 + 1, 2, n % 9 + 1]
-                let l = CardLayout(groups: sizes.map { Array(repeating: [1.6, 0.5, 3][$0 % 3], count: $0) },
-                                   metrics: .init(maxWidth: width, maxHeight: 720))
-                XCTAssertEqual(l.cards.flatMap { Array($0.windows) }, Array(0..<sizes.reduce(0, +)))
-                XCTAssertLessThanOrEqual(l.size.width, width)
-                for (i, c) in l.cards.enumerated() {
-                    let places = [c.large] + c.cells
-                    for (j, p) in places.enumerated() {
-                        XCTAssertTrue(c.frame.contains(p))
-                        for q in places[(j + 1)...] { XCTAssertFalse(p.intersects(q)) }
-                        if j > 0 { XCTAssertGreaterThan(c.large.width * c.large.height, 2 * p.width * p.height) }
-                    }
-                    // Going through the windows shows each one, on its own spot.
-                    var first = 0
-                    for w in Array(c.windows) + c.windows.reversed() {
-                        first = l.slide(toShow: w, in: i, from: first)
-                        let isLarge = w == c.windows.lowerBound
-                        let spot = isLarge ? c.large : l.tiles(in: i, first: first).first { $0.window == w }?.frame
-                        XCTAssertNotNil(spot)
-                        guard let spot else { continue }
-                        let hit = l.hit(at: CGPoint(x: spot.midX, y: spot.midY), selected: 0, first: { _ in first })
-                        XCTAssertEqual(hit, .window(w))
-                        guard let close = l.closeButton(of: w, first: { _ in first }) else { XCTAssertTrue(false); continue }
-                        XCTAssertTrue(c.frame.contains(close))
-                        XCTAssertEqual(l.hit(at: CGPoint(x: close.midX, y: close.midY), selected: w, first: { _ in first }), .window(w))
-                    }
-                    if let more = l.more(in: i) {
-                        let hit = l.hit(at: CGPoint(x: more.frame.midX, y: more.frame.midY), selected: 0, first: { _ in 0 })
-                        XCTAssertEqual(hit, .more(card: i))
-                        // Clicking "+3" again and again reaches every window.
-                        var seen = Set(l.tiles(in: i).map(\.window)), at = 0
-                        for _ in c.windows {
-                            at = l.slide(toShow: l.nextHidden(in: i, first: at), in: i, from: at)
-                            seen.formUnion(l.tiles(in: i, first: at).map(\.window))
+    func testOpensOnlyAfterResting() {
+        var h = Hover()
+        XCTAssertFalse(h.isWatching)
+        XCTAssertNil(h.handle(.icon("A"), at: 10))
+        XCTAssertTrue(h.isWatching)
+        XCTAssertEqual(h.deadline, 10.3)
+        XCTAssertNil(h.handle(.icon("A"), at: 10.2))   // moving on the icon does not start over
+        XCTAssertNil(h.tick(at: 10.2))
+        XCTAssertEqual(h.tick(at: 10.3), .open("A"))
+        XCTAssertNil(h.deadline)
+    }
+
+    func testPassingOverOpensNothing() {
+        var h = Hover()
+        _ = h.handle(.icon("A"), at: 0)
+        _ = h.handle(.icon("B"), at: 0.2)
+        XCTAssertNil(h.tick(at: 0.3))
+        XCTAssertNil(h.handle(.outside, at: 0.4))
+        XCTAssertNil(h.deadline)
+        XCTAssertFalse(h.isWatching)
+    }
+
+    func testStaysOpenOnTheWayToThePanelAndClosesAfterBoth() {
+        var h = opened()
+        XCTAssertNil(h.handle(.panel, at: 2))
+        XCTAssertNil(h.handle(.outside, at: 3))
+        XCTAssertNil(h.tick(at: 3.1))
+        XCTAssertNil(h.handle(.panel, at: 3.2))        // came back in time
+        XCTAssertNil(h.tick(at: 4))
+        XCTAssertEqual(h.shown, "A")
+        _ = h.handle(.outside, at: 5)
+        _ = h.handle(.outside, at: 5.2)                // moving on outside does not extend it
+        XCTAssertEqual(h.tick(at: 5.3), .close)
+        XCTAssertNil(h.shown)
+        XCTAssertFalse(h.isWatching)
+    }
+
+    func testAnotherIconSwitchesButNotWhenOnlyCrossed() {
+        var h = opened()
+        _ = h.handle(.icon("B"), at: 2)
+        XCTAssertEqual(h.shown, "A")
+        _ = h.handle(.panel, at: 2.1)
+        XCTAssertNil(h.tick(at: 3))
+        _ = h.handle(.icon("B"), at: 4)
+        XCTAssertEqual(h.tick(at: 4.2), .open("B"))
+        _ = h.handle(.outside, at: 5)
+        _ = h.handle(.icon("B"), at: 5.1)
+        XCTAssertNil(h.tick(at: 6))
+        XCTAssertEqual(h.shown, "B")
+    }
+
+    func testAPressedIconStaysQuietUntilThePointerLeaves() {
+        var h = opened()
+        XCTAssertEqual(h.handle(.iconPressed, at: 2), .close)
+        XCTAssertNil(h.handle(.icon("A"), at: 2.1))
+        XCTAssertNil(h.deadline)
+        XCTAssertTrue(h.isWatching)                    // to notice the pointer leaving
+        _ = h.handle(.outside, at: 3)
+        XCTAssertFalse(h.isWatching)
+        _ = h.handle(.icon("A"), at: 4)
+        XCTAssertEqual(h.tick(at: 5), .open("A"))
+
+        var early = Hover()                            // clicked before the panel came
+        _ = early.handle(.icon("A"), at: 0)
+        XCTAssertNil(early.handle(.iconPressed, at: 0.1))
+        XCTAssertNil(early.tick(at: 1))
+        _ = early.handle(.icon("B"), at: 2)
+        XCTAssertEqual(early.tick(at: 3), .open("B"))
+    }
+
+    func testDismissedClosesAndForgets() {
+        var h = opened()
+        XCTAssertEqual(h.handle(.dismissed, at: 2), .close)
+        XCTAssertNil(h.handle(.dismissed, at: 2))
+        XCTAssertFalse(h.isWatching)
+        _ = h.handle(.icon("A"), at: 3)
+        XCTAssertEqual(h.tick(at: 4), .open("A"))
+    }
+
+    func testStillWindowsAreRefreshedLess() {
+        var p = RefreshPace()
+        XCTAssertEqual(p.interval, RefreshPace.busy)
+        for _ in 0..<5 { p.taken(changed: false) }
+        XCTAssertEqual(p.interval, RefreshPace.quiet)
+        p.taken(changed: true)
+        XCTAssertEqual(p.interval, RefreshPace.busy)
+    }
+}
+
+final class DockPlacementTests: XCTestCase {
+    /// On a second screen left of and below the first, so that nothing relies on zero.
+    private let screen = CGRect(x: -1600, y: -300, width: 1600, height: 900)
+
+    private func places() -> [DockPlacement] {
+        [0.02, 0.5, 0.98].flatMap { at -> [DockPlacement] in
+            let bottom = CGRect(x: screen.minX + 100, y: screen.minY + 4, width: 1400, height: 60)
+            let left = CGRect(x: screen.minX + 4, y: screen.minY + 50, width: 60, height: 800)
+            let right = left.offsetBy(dx: 1600 - 68, dy: 0)
+            let area = screen.insetBy(dx: 0, dy: 12).offsetBy(dx: 0, dy: -12)
+            func icon(_ d: CGRect) -> CGRect {
+                d.width > d.height ? CGRect(x: d.minX + at * (d.width - 50), y: d.minY + 5, width: 50, height: 50)
+                    : CGRect(x: d.minX + 5, y: d.minY + at * (d.height - 50), width: 50, height: 50)
+            }
+            return [bottom, left, right].map { .init(side: .of(dock: $0, on: screen), icon: icon($0), dock: $0, area: area) }
+        }
+    }
+
+    func testSides() {
+        XCTAssertEqual(places().prefix(3).map(\.side), [.bottom, .left, .right])
+    }
+
+    func testPanelStaysOnScreenAndOffTheDock() {
+        for place in places() {
+            for size in [CGSize(width: 320, height: 200), place.room, CGSize(width: 140, height: 700)] {
+                let panel = place.panel(size)
+                XCTAssertTrue(screen.insetBy(dx: -1, dy: -1).contains(panel))
+                XCTAssertFalse(panel.intersects(place.dock))
+                let bridge = place.bridge(to: panel)
+                XCTAssertFalse(bridge.intersects(place.icon))
+                XCTAssertFalse(bridge.intersects(panel))
+                XCTAssertTrue(bridge.union(place.icon).union(panel).contains(CGPoint(x: panel.midX, y: panel.midY)))
+            }
+        }
+    }
+
+    func testPanelIsCentredOnTheIconWhereThereIsRoom() {
+        let place = places()[3]
+        XCTAssertLessThanOrEqual(abs(place.panel(CGSize(width: 300, height: 200)).midX - place.icon.midX), 1)
+    }
+
+    func testAMagnifiedIconIsNotCovered() {
+        var place = places()[3]
+        place.icon.size.height = 120
+        XCTAssertFalse(place.panel(CGSize(width: 300, height: 200)).intersects(place.icon))
+    }
+}
+
+final class DockPanelTests: XCTestCase {
+    typealias Layout = DockPanelLayout
+
+    func testEveryPartIsInsideAndIsClickedWhereItIsDrawn() {
+        let extras: [Layout.Content.Extra] = [.none, .ask, .shown]
+        for side in [DockSide.bottom, .left, .right] {
+            for n in [0, 1, 2, 5, 14] {
+                for music in extras {
+                    for calendar in extras {
+                        let room = CGSize(width: 1400, height: 800)
+                        let l = Layout(.init(windows: n, music: music, calendar: calendar), side: side, room: room)
+                        if n == 0, music == .none, calendar == .none { XCTAssertEqual(l.size, .zero); continue }
+                        XCTAssertLessThanOrEqual(l.size.width, room.width)
+                        XCTAssertLessThanOrEqual(l.size.height, room.height)
+                        XCTAssertEqual(Set(l.cards.cards.map { "\($0.size)" }).count, min(n, 1))
+
+                        var parts: [(CGRect, Layout.Target?)] = [(l.title, nil)]
+                        for (i, c) in l.cards.cards.enumerated() where l.cards.furthestScroll == 0 {
+                            parts.append((c.offsetBy(dx: l.windows.minX, dy: l.windows.minY), .window(i)))
                         }
-                        XCTAssertEqual(seen.count, c.windows.count - 1)
+                        if let m = l.music { parts += [(m.artwork, nil), (m.text, nil), (m.previous, .previousTrack), (m.playPause, .playPause), (m.next, .nextTrack)] }
+                        if let a = l.musicAsk { parts += [(a.text, nil), (a.button, .allowMusic)] }
+                        if let d = l.day {
+                            parts += [(d.previous, .previousDay), (d.title, nil), (d.next, .nextDay), (d.today, .today)]
+                            parts += d.events.map { ($0, .openCalendar) }
+                        }
+                        if let a = l.calendarAsk { parts += [(a.text, nil), (a.button, .allowCalendar)] }
+                        for (i, part) in parts.enumerated() {
+                            XCTAssertTrue(CGRect(origin: .zero, size: l.size).contains(part.0))
+                            XCTAssertEqual(l.target(at: CGPoint(x: part.0.midX, y: part.0.midY), scroll: 0), part.1)
+                            for other in parts[(i + 1)...] { XCTAssertFalse(part.0.intersects(other.0)) }
+                        }
                     }
                 }
             }
         }
     }
 
-    func testHeaderKeepsTheSelection() {
-        let l = CardLayout(groups: [[1.6, 1.6, 1.6], [1.6]], metrics: m)
-        let header = CGPoint(x: l.cards[0].frame.midX, y: l.cards[0].frame.minY + 10)
-        XCTAssertEqual(l.hit(at: header, selected: 2, first: { _ in 0 }), .window(2))
-        XCTAssertEqual(l.hit(at: header, selected: 3, first: { _ in 0 }), .window(0))
-        XCTAssertNil(l.hit(at: .zero, selected: 0, first: { _ in 0 }))
+    func testCloseButtonOfACard() {
+        let l = Layout(.init(windows: 2), side: .bottom, room: CGSize(width: 1400, height: 800))
+        let card = l.cards.cards[1].offsetBy(dx: l.windows.minX, dy: l.windows.minY)
+        XCTAssertEqual(l.target(at: CGPoint(x: card.maxX - 8, y: card.minY + 8), scroll: 0), .close(1))
+        XCTAssertEqual(l.target(at: CGPoint(x: card.minX + 8, y: card.minY + 8), scroll: 0), .window(1))
     }
 
-    func testDownGoesThroughTheAppThenToTheNextRow() {
-        // Two rows: a card with three windows, then others.
-        let l = CardLayout(groups: [[1.6, 1.6, 1.6]] + Array(repeating: [1.6], count: 5), metrics: m)
-        XCTAssertGreaterThan(l.rows.count, 1)
-        XCTAssertEqual(l.window(from: 0, .down), 1)
-        XCTAssertEqual(l.window(from: 1, .down), 2)
-        let below = l.window(from: 2, .down)
-        XCTAssertTrue(l.rows[1].contains(l.card(ofWindow: below) ?? 0))
-        XCTAssertEqual(l.window(from: 2, .up), 1)
-        XCTAssertEqual(l.window(from: 2, .right), 3)
-        // One row: stays on the last window.
-        let one = CardLayout(groups: [[1.6, 1.6], [1.6]], metrics: m)
-        XCTAssertEqual(one.window(from: 1, .down), 1)
-        XCTAssertEqual(one.window(from: 0, .up), 0)
+    func testWindowsStackBesideADockAtTheSide() {
+        let room = CGSize(width: 1400, height: 800)
+        XCTAssertEqual(Layout(.init(windows: 4), side: .left, room: room).cards.rows.count, 4)
+        XCTAssertEqual(Layout(.init(windows: 4), side: .bottom, room: room).cards.rows.count, 1)
+        XCTAssertLessThan(Layout(.init(windows: 20), side: .left, room: room).cards.rows.count, 20)
+    }
+}
+
+final class DayTests: XCTestCase {
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return c
+    }
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
     }
 
-    func testNumbersInACard() {
-        let l = CardLayout(groups: [[1.6], [1.6, 1.6, 1.6]], metrics: m)
-        XCTAssertEqual((1...3).map { l.window(number: $0, in: 1) }, [1, 2, 3])
-        XCTAssertNil(l.window(number: 4, in: 1))
-        XCTAssertNil(l.window(number: 0, in: 1))
-        XCTAssertNil(l.window(number: 2, in: 0))
+    func testGoingFromDayToDay() {
+        var p = DayPager()
+        let now = date(2026, 12, 31, 15)
+        XCTAssertEqual(p.interval(now: now, calendar: calendar), DateInterval(start: date(2026, 12, 31), end: date(2027, 1, 1)))
+        XCTAssertEqual(p.title(now: now, calendar: calendar), "Today")
+        p.next()
+        XCTAssertFalse(p.isToday)
+        XCTAssertEqual(p.interval(now: now, calendar: calendar).start, date(2027, 1, 1))
+        XCTAssertEqual(p.title(now: now, calendar: calendar), "Tomorrow")
+        p.next()
+        XCTAssertTrue(p.title(now: now, calendar: calendar, locale: Locale(identifier: "en_US")).contains("2027"))
+        p.today(); p.previous()
+        XCTAssertEqual(p.title(now: now, calendar: calendar), "Yesterday")
+        p.previous()
+        XCTAssertEqual(p.interval(now: now, calendar: calendar).start, date(2026, 12, 29))
+        XCTAssertFalse(p.title(now: now, calendar: calendar, locale: Locale(identifier: "en_US")).contains("2026"))
+        p.today()
+        XCTAssertTrue(p.isToday)
     }
 
-    func testFooterIsNeverACardAndHidesNone() {
-        for n in 1...40 {
-            var m = m
-            m.footer = 28
-            let l = CardLayout(groups: Array(repeating: [1.6, 1.6], count: n), metrics: m)
-            XCTAssertLessThanOrEqual(l.size.height, m.maxHeight)
-            XCTAssertEqual(l.viewport, l.size.height - 28)
-            XCTAssertNil(l.contentPoint(CGPoint(x: 50, y: l.viewport + 1), scroll: 0))
-            XCTAssertEqual(l.contentPoint(CGPoint(x: 50, y: 30), scroll: 12), CGPoint(x: 50, y: 42))
-            for (i, c) in l.cards.enumerated() {
-                let s = l.scroll(toShow: i, from: 0)
-                XCTAssertGreaterThanOrEqual(c.frame.minY, s)
-                XCTAssertLessThanOrEqual(c.frame.maxY, s + l.viewport)
-            }
-        }
+    func testDaysOfOtherLengths() {
+        // Clocks change on 28 March and 31 October 2027 in Berlin.
+        let p = DayPager()
+        XCTAssertEqual(p.interval(now: date(2027, 3, 28, 12), calendar: calendar).duration, 23 * 3600)
+        XCTAssertEqual(p.interval(now: date(2027, 10, 31, 12), calendar: calendar).duration, 25 * 3600)
     }
 
-    func testStepInsideACardGoesRound() {
-        let l = CardLayout(groups: [[1.6], [1.6, 1.6, 1.6]], metrics: m)
-        XCTAssertEqual([1, 2, 3].map { l.sibling(of: $0, backwards: false) }, [2, 3, 1])
-        XCTAssertEqual([1, 2, 3].map { l.sibling(of: $0, backwards: true) }, [3, 1, 2])
-        XCTAssertEqual(l.sibling(of: 0, backwards: false), 0)
+    func testRowsAndMore() {
+        XCTAssertEqual([0, 5, 6, 7, 20].map { EventList.shown(of: $0).events }, [0, 5, 6, 5, 5])
+        XCTAssertEqual([0, 5, 6, 7, 20].map { EventList.shown(of: $0).more }, [0, 0, 0, 2, 15])
+    }
+
+    func testTimesOnTheDayShown() {
+        let day = DateInterval(start: date(2026, 5, 4), end: date(2026, 5, 5))
+        func time(_ a: Date, _ b: Date, _ all: Bool = false) -> EventList.Time { EventList.time(start: a, end: b, isAllDay: all, on: day) }
+        XCTAssertEqual(time(date(2026, 5, 4, 9), date(2026, 5, 4, 10)), .from(date(2026, 5, 4, 9)))
+        XCTAssertEqual(time(date(2026, 5, 3, 22), date(2026, 5, 4, 1)), .until(date(2026, 5, 4, 1)))
+        XCTAssertEqual(time(date(2026, 5, 3, 22), date(2026, 5, 6, 1)), .allDay)
+        XCTAssertEqual(time(date(2026, 5, 4), date(2026, 5, 5), true), .allDay)
+        XCTAssertEqual(time(date(2026, 5, 4, 23), date(2026, 5, 5, 2)), .from(date(2026, 5, 4, 23)))
     }
 }
 
@@ -413,11 +596,11 @@ final class CardLabelTests: XCTestCase {
         XCTAssertEqual(CardLabels.windowTitle("", app: ""), "Window")
     }
 
-    func testPositionsFollowWindowIdNotListOrder() {
-        let p = CardLabels.positions([(id: 30, pid: 1), (id: 5, pid: 2), (id: 10, pid: 1), (id: 20, pid: 1)])
-        XCTAssertEqual(p[10], .init(number: 1, count: 3))
-        XCTAssertEqual(p[20], .init(number: 2, count: 3))
-        XCTAssertEqual(p[30], .init(number: 3, count: 3))
+    func testPositionsFollowTheOrderShown() {
+        let p = CardLabels.positions([(id: 30, pid: 1), (id: 10, pid: 1), (id: 20, pid: 1), (id: 5, pid: 2)])
+        XCTAssertEqual(p[30], .init(number: 1, count: 3))
+        XCTAssertEqual(p[10], .init(number: 2, count: 3))
+        XCTAssertEqual(p[20], .init(number: 3, count: 3))
         XCTAssertNil(p[5])
     }
 }

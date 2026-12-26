@@ -1,27 +1,17 @@
 import Foundation
 
 public enum KeyCode {
-    /// The key above Tab on ISO keyboards.
-    public static let section: Int64 = 10
     public static let w: Int64 = 13
     public static let returnKey: Int64 = 36
     public static let m: Int64 = 46
     public static let tab: Int64 = 48
     public static let space: Int64 = 49
-    /// The ` key, above Tab on ANSI keyboards.
-    public static let grave: Int64 = 50
     public static let delete: Int64 = 51
     public static let escape: Int64 = 53
     public static let left: Int64 = 123
     public static let right: Int64 = 124
     public static let down: Int64 = 125
     public static let up: Int64 = 126
-    /// 1 to 9, in the top row and on the number pad. By place on the keyboard,
-    /// so they also work where the top row needs Shift for digits.
-    public static let digits: [Int64: Int] = [
-        18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9,
-        83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9
-    ]
 }
 
 public struct Modifiers: OptionSet, Sendable {
@@ -53,10 +43,6 @@ public enum Direction: Sendable { case left, right, up, down }
 public enum SwitcherAction: Equatable {
     case begin(backwards: Bool)
     case step(backwards: Bool)
-    /// To the next window of the same app.
-    case stepWindow(backwards: Bool)
-    /// To a window of the highlighted app by its number.
-    case pickWindow(Int)
     case move(Direction)
     case closeWindow
     case minimizeWindow
@@ -126,7 +112,6 @@ public struct KeyLogic {
     private mutating func activeAction(_ input: KeyInput) -> SwitcherAction? {
         switch input.keyCode {
         case KeyCode.tab: return .step(backwards: input.modifiers.contains(.shift))
-        case KeyCode.grave, KeyCode.section: return .stepWindow(backwards: input.modifiers.contains(.shift))
         case KeyCode.left: return .move(.left)
         case KeyCode.right: return .move(.right)
         case KeyCode.up: return .move(.up)
@@ -139,7 +124,7 @@ public struct KeyLogic {
         case KeyCode.escape:
             end()
             return .cancel
-        default: return KeyCode.digits[input.keyCode].map { .pickWindow($0) }
+        default: return nil
         }
     }
 }

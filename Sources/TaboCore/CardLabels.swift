@@ -29,12 +29,12 @@ public enum CardLabels {
         public init(number: Int, count: Int) { self.number = number; self.count = count }
     }
 
-    /// "1 of 3" for apps with several windows. Numbered by window id, so a
-    /// window keeps its number when the recently used order changes.
+    /// "1 of 3" for apps with several windows, numbered in the order given,
+    /// which is how they are shown side by side.
     public static func positions(_ windows: [(id: UInt32, pid: Int32)]) -> [UInt32: Position] {
         var result: [UInt32: Position] = [:]
         for group in Dictionary(grouping: windows, by: \.pid).values where group.count > 1 {
-            for (index, id) in group.map(\.id).sorted().enumerated() {
+            for (index, id) in group.map(\.id).enumerated() {
                 result[id] = Position(number: index + 1, count: group.count)
             }
         }

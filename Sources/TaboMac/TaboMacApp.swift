@@ -18,8 +18,10 @@ enum Prefs {
     static let showMinimized = "showMinimized"
     static let showHidden = "showHidden"
     static let showWindowless = "showWindowless"
-    static let groupByApp = "groupByApp"
     static let showHints = "showHints"
+    static let dockPreviews = "dockPreviews"
+    static let musicControls = "musicControls"
+    static let calendarEvents = "calendarEvents"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -27,8 +29,10 @@ enum Prefs {
             showMinimized: true,
             showHidden: true,
             showWindowless: true,
-            groupByApp: true,
-            showHints: true
+            showHints: true,
+            dockPreviews: true,
+            musicControls: true,
+            calendarEvents: true
         ])
     }
 }

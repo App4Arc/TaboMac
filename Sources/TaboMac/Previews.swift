@@ -23,6 +23,12 @@ final class Previews {
         }
     }
 
+    /// Keeps a picture taken elsewhere, unless there is a better one already.
+    func offer(_ image: CGImage, for id: WindowItem.ID) {
+        if let old = images[id], old.height > image.height { return }
+        images[id] = image
+    }
+
     func cancel() { task?.cancel() }
 
     func keep(only ids: Set<WindowItem.ID>) { images = images.filter { ids.contains($0.key) } }

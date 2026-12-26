@@ -7,26 +7,25 @@ final class SwitcherController {
     private let store: WindowStore
     private let tap: KeyboardTap
     private let model = SwitcherModel()
-    private let previews = Previews()
-    private lazy var panel = SwitcherPanel(model: model)
+    private let previews: Previews
+    private lazy var surface = SwitcherSurface(model: model)
+    private lazy var panel = FloatingPanel(surface: surface)
 
-    private var isActive = false
+    /// Called when the switcher starts, before it is on screen.
+    var onBegin: (() -> Void)?
+    private(set) var isActive = false
     private var showTimer: Timer?
     private var releaseTimer: Timer?
     /// A quick tap switches straight away, without flashing the panel.
     private let showDelay: TimeInterval = 0.1
 
-    init(store: WindowStore, tap: KeyboardTap) {
+    init(store: WindowStore, tap: KeyboardTap, previews: Previews) {
         self.store = store
         self.tap = tap
+        self.previews = previews
         tap.onAction = { [weak self] in self?.perform($0) }
-        store.onUpdate = { [weak self] in self?.storeUpdated() }
-        panel.surface.onHover = { [weak self] index in self?.select(index) }
-        panel.surface.onMore = { [weak self] card in
-            guard let self, isActive else { return }
-            select(model.layout.nextHidden(in: card, first: model.slide(card)))
-        }
-        panel.surface.onClick = { [weak self] index, close in
+        surface.onHover = { [weak self] index in self?.select(index) }
+        surface.onClick = { [weak self] index, close in
             guard let self, isActive else { return }
             select(index)
             if close, model.selectedItem?.window != nil {
@@ -40,20 +39,13 @@ final class SwitcherController {
 
     func cancel() { if isActive { finish(switching: false) } }
 
-    func forgetPreviews() { previews.removeAll() }
-
     private func perform(_ action: SwitcherAction) {
         if case .begin(let backwards) = action { return begin(backwards: backwards) }
         guard isActive else { return }
         switch action {
         case .begin: break
-        case .step(let backwards): step(backwards ? -1 : 1)
-        case .stepWindow(let backwards): select(model.layout.sibling(of: model.selected, backwards: backwards))
-        case .move(let direction):
-            select(model.layout.window(from: model.selected, direction))
-        case .pickWindow(let number):
-            guard let card = model.selectedCard, let window = model.layout.window(number: number, in: card) else { return }
-            select(window)
+        case .step(let backwards): select(model.layout.step(from: model.selected, backwards: backwards))
+        case .move(let direction): select(model.layout.neighbor(of: model.selected, direction))
         case .closeWindow: closeSelected()
         case .minimizeWindow: minimizeSelected()
         case .commit: finish(switching: true)
@@ -64,15 +56,15 @@ final class SwitcherController {
     private func begin(backwards: Bool) {
         if isActive { finish(switching: false) }
         isActive = true
+        onBegin?()
         let recent = store.ordered
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         model.images = previews.images
         model.showsHints = UserDefaults.standard.bool(forKey: Prefs.showHints)
-        model.isGrouped = UserDefaults.standard.bool(forKey: Prefs.groupByApp)
-        model.slides = [:]
         model.items = arranged(recent)
         updateLayout()
-        select(startIndex(recent, firstIsInUse: recent.first?.pid == front, backwards: backwards))
+        select(AppGroups.start(recent: recent.filter { $0.window != nil }.map(\.id), shown: model.items.map(\.id),
+                               firstIsInUse: recent.first?.pid == front, backwards: backwards))
         store.refresh()
 
         showTimer = schedule(showDelay, repeats: false) { [weak self] in self?.show() }
@@ -107,45 +99,15 @@ final class SwitcherController {
 
     // MARK: Selection
 
-    /// The previously used window, wherever its card put it. Cards of apps
-    /// without a window come last and are never the first choice.
-    private func startIndex(_ recent: [WindowItem], firstIsInUse: Bool, backwards: Bool) -> Int {
-        let windows = recent.filter { $0.window != nil }
-        if backwards {
-            let cards = model.layout.cards.filter { model.items[$0.windows.lowerBound].window != nil }
-            // Backwards begins at the last card, or at the last window of the only one.
-            return (cards.count > 1 ? cards.last?.windows.lowerBound : cards.last?.windows.last) ?? 0
-        }
-        let start = RecentOrder.startIndex(count: windows.count, firstIsInUse: firstIsInUse, backwards: false)
-        guard windows.indices.contains(start) else { return 0 }
-        return model.items.firstIndex { $0.id == windows[start].id } ?? 0
-    }
-
-    private func step(_ by: Int) {
-        let count = model.layout.cards.count
-        guard count > 0, let card = model.selectedCard else { return }
-        // With a single card there is nowhere else to go but its other windows.
-        if count == 1 { return select(model.layout.sibling(of: model.selected, backwards: by < 0)) }
-        select(card: (card + by + count) % count)
-    }
-
-    private func select(card: Int) {
-        guard model.layout.cards.indices.contains(card) else { return }
-        select(model.layout.cards[card].windows.lowerBound)
-    }
-
     private func select(_ index: Int) {
         guard model.items.indices.contains(index) else { return }
         if model.selected != index { model.selected = index }
         reveal()
     }
 
-    /// Scrolls to the selected card, and slides its small previews.
+    /// Scrolls to the selected card.
     private func reveal() {
-        guard let card = model.selectedCard else { return }
-        let slide = model.layout.slide(toShow: model.selected, in: card, from: model.slide(card))
-        if model.slide(card) != slide { model.setSlide(slide, card) }
-        let scroll = model.layout.scroll(toShow: card, from: model.scroll)
+        let scroll = model.layout.scroll(toShow: model.selected, from: model.scroll)
         if model.scroll != scroll { model.scroll = scroll }
     }
 
@@ -166,8 +128,8 @@ final class SwitcherController {
     // MARK: Contents
 
     /// New information while the switcher is open: cards keep their places,
-    /// closed windows leave, and new ones join at the end of their app's card.
-    private func storeUpdated() {
+    /// closed windows leave, and new ones join their app's other cards.
+    func storeUpdated() {
         let latest = store.ordered
         previews.keep(only: Set(latest.map(\.id)))
         guard isActive else { return }
@@ -189,12 +151,8 @@ final class SwitcherController {
         }
     }
 
-    /// One group per card: an app's windows, or a single window when grouping is off.
-    private func groups(_ items: [WindowItem]) -> [[WindowItem]] {
-        model.isGrouped ? AppGroups.arrange(items, by: \.pid) : items.map { [$0] }
-    }
-
-    private func arranged(_ items: [WindowItem]) -> [WindowItem] { groups(items).flatMap { $0 } }
+    /// Windows of one app side by side, apps in the order they were last used.
+    private func arranged(_ items: [WindowItem]) -> [WindowItem] { AppGroups.arrange(items, by: \.pid).flatMap { $0 } }
 
     private var screen: NSScreen? { NSScreen.main ?? NSScreen.screens.first }
 
@@ -205,7 +163,7 @@ final class SwitcherController {
         let area = screen?.visibleFrame.size ?? CGSize(width: 1280, height: 720)
         var metrics = CardLayout.Metrics(maxWidth: area.width * 0.88, maxHeight: area.height * 0.85)
         if model.showsHints { metrics.footer = KeyHints.height }
-        model.layout = CardLayout(groups: groups(model.items).map { $0.map(\.aspect) }, metrics: metrics)
+        model.layout = CardLayout(groups: AppGroups.arrange(model.items, by: \.pid).map(\.count), metrics: metrics)
         reveal()
     }
 

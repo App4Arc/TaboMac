@@ -1,7 +1,8 @@
 import AppKit
 import ApplicationServices
 
-/// The two macOS permissions the app uses.
+/// The two macOS permissions the app needs. Those for music and calendar are
+/// with `MusicAccess` and `CalendarReader`.
 enum Permissions {
     enum Access { case denied, someApps, allApps }
 
@@ -43,6 +44,10 @@ enum Permissions {
         CGRequestScreenCaptureAccess()
         open("Privacy_ScreenCapture")
     }
+
+    /// For when the user said no before. macOS asks only once.
+    static func openAutomationSettings() { open("Privacy_Automation") }
+    static func openCalendarSettings() { open("Privacy_Calendars") }
 
     private static func open(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
