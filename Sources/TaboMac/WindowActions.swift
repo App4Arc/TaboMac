@@ -27,9 +27,15 @@ final class WindowActions {
         case .close: close(item)
         case .minimize:
             store.scanner.setMinimized(item, !item.isMinimized)
-            store.refreshSoon(after: 0.35)
+            refreshAfterAnimation()
         case .resize: snap(.fill, item)
         }
+    }
+
+    /// Soon, and again when any animation is over and the app's list is right.
+    private func refreshAfterAnimation() {
+        store.refreshSoon(after: 0.35)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [store] in store.refresh() }
     }
 
     // MARK: Size and place
@@ -68,10 +74,10 @@ final class WindowActions {
             case .nothing: break
             case .closeWindow:
                 store.scanner.close(item)
-                store.refreshSoon(after: 0.35)
+                refreshAfterAnimation()
             case .forceQuit:
                 app.forceTerminate()
-                store.refreshSoon(after: 0.35)
+                refreshAfterAnimation()
             case .quit:
                 quitting.insert(item.pid)
                 await quit(app, item)

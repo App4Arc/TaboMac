@@ -149,6 +149,8 @@ final class WindowScanner: @unchecked Sendable {
         let all = Self.systemWindows([.optionAll, .excludeDesktopElements])
         let frames = Dictionary(all.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
 
+        let drawn = Set(onScreen.map(\.id))
+
         var next: [CGWindowID: Entry] = [:]
         var listed: Set<CGWindowID> = []
         var closed: Set<CGWindowID> = []
@@ -186,7 +188,8 @@ final class WindowScanner: @unchecked Sendable {
                     let title = old.element.value(kAXTitleAttribute)
                     if title.error == .invalidUIElement { continue }
                     if let text = title.value as? String { entry.item.title = text }
-                    if !entry.presence.missing(at: now, lastSpaceChange: lastSpaceChange) { closed.insert(id) }
+                    // Still drawn: on its way to or from the Dock, not closed.
+                    if !entry.presence.missing(at: now, lastSpaceChange: lastSpaceChange), !drawn.contains(id) { closed.insert(id) }
                     // On no Space at all: closed while we were elsewhere.
                     if !entry.item.isMinimized, !app.isHidden, Spaces.isOnAny(id) == false { closed.insert(id) }
                 }
