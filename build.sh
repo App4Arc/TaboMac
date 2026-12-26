@@ -70,8 +70,9 @@ CNF
 }
 
 # Hardened runtime: macOS blocks other programs from injecting code into TaboMac
-# or attaching a debugger to read its memory.
-SIGN_FLAGS=(--force --options runtime)
+# or attaching a debugger to read its memory. It also blocks controlling music
+# apps and reading the calendar, unless the entitlements ask for them.
+SIGN_FLAGS=(--force --options runtime --entitlements Resources/TaboMac.entitlements)
 
 if [[ -n "${DEVELOPER_ID:-}" ]]; then
     # Public release: your Apple "Developer ID Application" certificate.

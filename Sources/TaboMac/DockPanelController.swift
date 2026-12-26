@@ -25,6 +25,8 @@ final class DockPanelController {
     private var monitor: Any?
     private var spaceToken: NSObjectProtocol?
     private var pager = DayPager()
+    private var showsCalendar = false
+    private var looksLeft = 3
     private var music: (app: MusicApp, access: MusicAccess.State)?
     private var musicTask: Task<Void, Never>?
     private var opening: Task<Void, Never>?
@@ -64,6 +66,14 @@ final class DockPanelController {
     private func dockReported(_ reported: DockIcon?) {
         icon = reported.flatMap { isUsable($0) ? $0 : nil }
         pointerMoved()
+        // A hidden Dock is still sliding in when it reports the first icon, and
+        // reports it only once. So look again shortly, but not for ever.
+        guard let reported, !isOn(reported), looksLeft > 0 else {
+            looksLeft = 3
+            return
+        }
+        looksLeft -= 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.watcher.look() }
     }
 
     /// Only running apps, and only for the pointer: the Dock can be used with
@@ -181,7 +191,6 @@ final class DockPanelController {
         startCalendar()
     }
 
-    private var showsCalendar = false
     private var pids: Set<pid_t> { Set(anchor.map { Self.apps(at: $0.app).map(\.processIdentifier) } ?? []) }
 
     /// Sizes and places the panel for what it shows now.

@@ -1,12 +1,14 @@
 # TaboMac
 
-Windows-style Alt+Tab for the Mac. Hold **⌥ Option**, press **Tab**, and pick any open window from live previews.
+Windows-style Alt+Tab and taskbar previews for the Mac. Hold **⌥ Option**, press **Tab**, and pick any open window. Or point at an app in the Dock to see its windows live.
 
 The Mac's own ⌘ Tab only switches between apps. TaboMac shows the windows themselves, so you go straight to the one you want.
 
 ## Features
 
-- **One card per app.** Its last used window is large, and its other windows are small previews beside it.
+- **One card per window, all the same size.** Windows of one app sit side by side, the last used first.
+- **Dock previews.** Rest the pointer on a running app's Dock icon to see all its windows live. Click one to switch to it, or close it with the ×.
+- **Music and calendar in the Dock.** Spotify and Apple Music show the track, with previous, play and next. Calendar shows the day's events, with arrows to go from day to day.
 - **Every window counts:** windows on other desktops, full screen, minimized and hidden ones too.
 - **A quick tap** of ⌥ Tab goes back to the window you used before.
 - **Keyboard or mouse.** Close or minimize windows right from the switcher.
@@ -33,38 +35,50 @@ On first launch, a Settings window opens and asks for two permissions:
   - macOS 27.3 and later: **System & App Protection Override**. Click **+**, add TaboMac, then choose **Override System Protections**. macOS shows strong warnings here, because this grant is very broad.
 - **Screen Recording** (optional). It shows live previews instead of app icons. If they don't appear, click **Reopen TaboMac** in Settings.
 
+Two more are only for the extras in the Dock. macOS asks for them when you click **Allow** in the Dock panel or in Settings, never before:
+
+- **Automation** of Spotify or Music (optional), to show and control what is playing.
+- **Calendars** (optional), to show your events.
+
 ## Keys
 
 | Key | What it does |
 | --- | --- |
 | ⌥ Tab, quick tap | Go to the previous window |
-| ⌥ held, Tab | Open the switcher and move to the next app. ⇧ Tab moves back |
-| ↓ or ` (the key above Tab) | Next window of the highlighted app. ↑ or ⇧ ` goes back |
-| 1 to 9 | Highlight that window of the app. The numbers are on its previews |
-| Arrow keys or mouse | Move around. After the last window of an app, ↓ goes to the row below |
+| ⌥ held, Tab | Open the switcher and move to the next card. ⇧ Tab moves back |
+| Arrow keys or mouse | Move around |
 | Release ⌥, Return, Space or click | Switch to the highlighted window |
 | W or Delete, or the × | Close the highlighted window |
 | M | Minimize it, or bring it back |
 | Esc | Stay where you are |
 
-A quick tap always goes to the window you used before, also when it belongs to the same app. If an app has more windows than fit, the last small cell shows how many are left out, such as **+3**. Click it, or press ↓, to see them. The line of key hints at the bottom can be turned off in Settings.
+Apps are in the order you last used them, and so are the windows of each app. A quick tap always goes to the window you used before, also when that is not the next card. With many windows all cards get smaller together, and then the switcher scrolls.
 
-If you prefer one card per window, turn off **Group windows by app** in Settings.
-
-Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W and M do nothing there. You can turn these cards off in Settings.
+Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W and M do nothing there. You can turn these cards off in Settings, and the line of key hints too.
 
 In Settings you can use ⌘ Tab instead of, or as well as, ⌥ Tab.
 
+## Dock previews
+
+Rest the pointer on the icon of a running app for a moment. The panel stays open while the pointer is on the icon or the panel, and closes soon after it leaves. A click or right-click on the icon works as always and closes the panel. An app with no window shows no panel, unless it has music controls or events.
+
+Settings has a switch each for Dock previews, music controls and calendar events. All are on at first.
+
 ## Privacy
 
-TaboMac has no network code. Previews are taken only while the switcher is open and kept in memory only, and key presses are never stored.
+TaboMac has no network code. Window previews are taken only while the switcher or a Dock panel is open and kept in memory only, and key presses are never stored.
+
+- **Calendar:** events are read only while they are shown. They are never stored, changed or sent anywhere.
+- **Music:** the track and artist are read only while the panel of that app is open. Artwork is shown only if the app hands over the picture itself, which Apple Music does. Spotify only gives a web address, so its icon is shown instead.
+- **Dock:** the Dock tells TaboMac which icon the pointer is on. The pointer itself is followed only while it is on an app icon or a panel is open.
 
 ## Known limits
 
 - The download is for Apple silicon only.
 - Windows on other Spaces, including full screen ones, are searched for at startup. A few apps don't let theirs be found. They get one card that says "Open on another desktop" until you have visited that Space once.
 - While a password field is active, macOS hides the keyboard from other apps, so the shortcut does nothing.
-- Minimized windows and windows of hidden apps show their real picture too. If macOS returns a blank one, the last good preview is used, or the app icon.
+- macOS may show its screen recording dot in the menu bar while previews are taken.
+- Minimized windows, windows of hidden apps and full screen windows on other desktops show their real picture too. If macOS returns a blank one, the last good preview is used, or the app icon.
 - It uses a few undocumented macOS calls to match windows, find them on other Spaces and picture minimized ones (`_AXUIElementGetWindow`, `_AXUIElementCreateWithRemoteToken`, `CGSMainConnectionID`, `CGSCopySpacesForWindows`, `CGSHWCaptureWindowList`), so it can't be sold on the Mac App Store. Distributing it yourself is fine.
 
 ## Build from source
@@ -82,15 +96,22 @@ The first build makes a signing certificate on your Mac, so that macOS remembers
 ## Code
 
 ```
-Sources/TaboCore/    keyboard rules, window order and card layout (unit tested)
+Sources/TaboCore/    keyboard rules, window order, layouts, Dock hover rules and
+                     day navigation (unit tested)
 Sources/TaboMac/
   KeyboardTap        catches the shortcut system-wide
   WindowScanner      lists windows, brings them forward, closes them
   WindowStore        keeps the list, most recently used first
   Spaces             tells open windows on other Spaces from closed ones
-  Diagnose           `TaboMac --diagnose <file>`: window counts as JSON, no titles
+  Diagnose           `TaboMac --diagnose <file>`: window counts and how each
+                     picture was taken, as JSON, no titles
   WindowPicture      one picture of one window, also when it is minimized
   Previews           window pictures (ScreenCaptureKit)
   Switcher*          the panel and the switching session
+  DockWatcher        which Dock icon the pointer is on, told by the Dock
+  DockPanel*         the panel beside the Dock
+  LivePreviews       live window pictures for that panel
+  MusicRemote        Spotify and Apple Music, through fixed AppleScripts
+  CalendarReader     one day's events (EventKit, read only)
   SettingsView, Permissions, AppDelegate
 ```

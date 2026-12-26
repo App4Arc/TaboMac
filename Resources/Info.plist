@@ -15,15 +15,19 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>6</string>
+    <string>7</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>TaboMac shows what Spotify or Music is playing, and lets you control it, when you point at its Dock icon.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>TaboMac shows your events when you point at Calendar in the Dock. It only reads them while they are shown, and never stores or changes them.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
