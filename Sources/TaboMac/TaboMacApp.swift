@@ -5,7 +5,9 @@ import TaboCore
 enum TaboMacMain {
     @MainActor
     static func main() {
+        #if DEBUG
         if let path = Diagnose.outputPath { return Diagnose.run(writingTo: path) }
+        #endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

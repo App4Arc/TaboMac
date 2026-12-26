@@ -208,7 +208,7 @@ final class WindowScanner: @unchecked Sendable {
                 } else {
                     let title = old.element.value(kAXTitleAttribute)
                     if title.error == .invalidUIElement { continue }
-                    if let text = title.value as? String { entry.item.title = text }
+                    if let text = title.value as? String { entry.item.title = Limits.text(text) }
                     if let flag = old.element.value(kAXMinimizedAttribute).value as? Bool {
                         if entry.item.isMinimized, !flag, Spaces.isOnAny(id) == true {
                             entry.presence.broughtBack(isOnCurrentSpace: Spaces.isOnCurrent(id) != false)
@@ -265,6 +265,7 @@ final class WindowScanner: @unchecked Sendable {
 
     private func count(_ what: String, _ pid: pid_t, _ by: Int = 1) { counts[pid, default: [:]][what, default: 0] += by }
 
+    #if DEBUG
     /// One full round of scanning, as counts per app.
     func diagnose(_ apps: [AppRef]) -> (counts: [pid_t: [String: Int]], items: [WindowItem], scanMs: Int, searchMs: Int) {
         queue.sync {
@@ -286,10 +287,11 @@ final class WindowScanner: @unchecked Sendable {
             return (counts, result.items, Int((scanned - start) * 1000), Int((searched - scanned) * 1000))
         }
     }
+    #endif
 
     /// Nil for things that are not real windows, such as palettes and popovers.
     private static func read(_ window: AXUIElement, _ id: CGWindowID, _ app: AppRef, _ frame: CGRect?) -> WindowItem? {
-        let title = window.string(kAXTitleAttribute) ?? ""
+        let title = Limits.text(window.string(kAXTitleAttribute) ?? "")
         let minimized = window.bool(kAXMinimizedAttribute)
         let size = frame?.size ?? .zero
         switch window.string(kAXSubroleAttribute) {

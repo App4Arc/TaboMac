@@ -93,11 +93,10 @@ enum WindowPicture {
     /// Works for most minimized windows and windows on other Spaces too. No
     /// image and no error means that macOS did not answer in time.
     static func fromScreen(_ window: SCWindow, height: CGFloat) async -> (image: CGImage?, error: String?) {
-        let size = window.frame.size
-        guard size.width > 1, size.height > 1 else { return (nil, "no size") }
+        guard let size = Limits.picture(of: window.frame.size, height: height) else { return (nil, "no size") }
         let config = SCStreamConfiguration()
-        config.width = max(1, Int(size.width / size.height * height))
-        config.height = max(1, Int(height))
+        config.width = size.width
+        config.height = size.height
         config.scalesToFit = true
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true

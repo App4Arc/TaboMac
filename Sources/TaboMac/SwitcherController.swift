@@ -64,6 +64,7 @@ final class SwitcherController {
         onBegin?()
         let recent = store.ordered
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        previews.keepAll()
         model.images = previews.images
         model.showsHints = UserDefaults.standard.bool(forKey: Prefs.showHints)
         model.items = arranged(recent)
@@ -98,9 +99,12 @@ final class SwitcherController {
         showTimer?.invalidate()
         releaseTimer?.invalidate()
         previews.cancel()
+        previews.forgetSoon()
         panel.orderOut(nil)
         model.pointer.reset()
         if switching, let item = model.selectedItem { store.bringForward(item) }
+        model.images = [:]
+        model.items = []
     }
 
     // MARK: Selection

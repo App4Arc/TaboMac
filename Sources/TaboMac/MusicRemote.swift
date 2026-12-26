@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import TaboCore
 
 /// Shows and controls what Spotify or Apple Music is playing, through their own
 /// AppleScript commands. Only for an app that is already running, and only
@@ -53,11 +55,24 @@ struct NowPlaying: Equatable, Sendable {
     init?(_ answer: NSAppleEventDescriptor) {
         guard answer.numberOfItems >= 3, let state = answer.atIndex(1)?.stringValue, let track = answer.atIndex(2)?.stringValue
         else { return nil }
-        self.init(isPlaying: state == "playing", track: track, artist: answer.atIndex(3)?.stringValue ?? "")
+        self.init(isPlaying: state == "playing", track: Limits.text(track), artist: Limits.text(answer.atIndex(3)?.stringValue ?? ""))
     }
 
     init(isPlaying: Bool, track: String, artist: String) {
         self.isPlaying = isPlaying; self.track = track; self.artist = artist
+    }
+}
+
+/// The picture inside a music file can come from anywhere, so only ordinary
+/// picture formats of a sensible size are read, and only as a small copy.
+enum Artwork {
+    static func image(_ data: Data) -> NSImage? {
+        guard data.count < 30_000_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String?, ["public.jpeg", "public.png"].contains(type),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 144
+              ] as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
     }
 }
 

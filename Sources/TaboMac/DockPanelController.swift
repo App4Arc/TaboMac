@@ -193,6 +193,7 @@ final class DockPanelController {
         pager.today()
         model.appName = app.localizedName ?? ""
         model.icon = app.icon
+        previews.keepAll()
         model.images = previews.images
         model.items = store.windows(of: pids)
         model.scroll = 0
@@ -256,6 +257,7 @@ final class DockPanelController {
         opening?.cancel()
         stopExtras()
         live.stop()
+        previews.forgetSoon()
         panel.orderOut(nil)
         anchor = nil
         placement = nil
@@ -337,7 +339,7 @@ final class DockPanelController {
                     if playing != nil, let script = music.app.artworkScript {
                         let data = await ScriptRunner.shared.run(script)?.data
                         guard !Task.isCancelled else { return }
-                        model.artwork = data.flatMap(NSImage.init(data:))
+                        model.artwork = data.flatMap(Artwork.image)
                     }
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

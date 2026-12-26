@@ -120,11 +120,10 @@ private final class WindowStream {
     init(_ window: SCWindow, height: CGFloat, onImage: @escaping @MainActor (CGImage) -> Void) {
         self.onImage = onImage
         output = Output()
-        let size = window.frame.size
-        guard size.width > 1, size.height > 1 else { return }
+        guard let size = Limits.picture(of: window.frame.size, height: height) else { return }
         let config = SCStreamConfiguration()
-        config.width = max(1, Int(size.width / size.height * height))
-        config.height = max(1, Int(height))
+        config.width = size.width
+        config.height = size.height
         config.scalesToFit = true
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true

@@ -1,4 +1,7 @@
-"""Draws the TaboMac app icon: two overlapping windows on a dark tile."""
+"""Draws the TaboMac app icon: two overlapping windows on a dark tile.
+
+    python3 Design/make_icon.py Resources
+"""
 import math, os, sys
 import cairocffi as cairo
 from PIL import Image
@@ -63,3 +66,4 @@ surf.write_to_png(png)
 Image.open(png).convert("RGBA").save(
     os.path.join(out, "AppIcon.icns"),
     sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)])
+os.remove(png)

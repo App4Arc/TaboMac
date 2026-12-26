@@ -81,18 +81,29 @@ enum Installer {
         return false
     }
 
+    private static func info(at app: URL) -> NSDictionary? {
+        NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+    }
+
+    /// Another app that happens to have the same file name. Never replaced or removed.
+    private static func isForeign(_ app: URL) -> Bool {
+        guard let id = info(at: app)?["CFBundleIdentifier"] as? String else { return false }
+        return id != Bundle.main.bundleIdentifier
+    }
+
     private static func version(at app: URL) -> AppVersion? {
-        guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) else { return nil }
+        guard !isForeign(app), let info = info(at: app) else { return nil }
         return AppVersion(version: info["CFBundleShortVersionString"] as? String ?? "0", build: info["CFBundleVersion"] as? String ?? "0")
     }
 
     // MARK: Installing
 
     enum Problem: LocalizedError {
-        case notWritable, damaged
+        case notWritable, damaged, otherApp
         var errorDescription: String? {
             switch self {
             case .notWritable: return "Your account can't change that folder. Go back and choose \"Just me\"."
+            case .otherApp: return "A different app called TaboMac is in that folder. Move it away, or go back and choose the other folder."
             case .damaged: return "The copy did not pass its check, so nothing was changed. Please download TaboMac again."
             }
         }
@@ -103,6 +114,7 @@ enum Installer {
         let files = FileManager.default, folder = place.folder, target = place.app
         if place == .user { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
         guard files.isWritableFile(atPath: folder.path) else { throw Problem.notWritable }
+        guard !isForeign(target) else { throw Problem.otherApp }
         let copy = folder.appendingPathComponent(".TaboMac-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: copy) }
         try files.copyItem(at: original(of: Bundle.main.bundleURL), to: copy)
@@ -116,7 +128,14 @@ enum Installer {
         do {
             var old: NSURL?
             if files.fileExists(atPath: target.path) { try files.trashItem(at: target, resultingItemURL: &old) }
-            do { try files.moveItem(at: copy, to: target) } catch {
+            do {
+                try files.moveItem(at: copy, to: target)
+                // Again, in case another program changed it since the first check.
+                guard isGenuine(target) else {
+                    try? files.removeItem(at: target)
+                    throw Problem.damaged
+                }
+            } catch {
                 if let old = old as URL? { try? files.moveItem(at: old, to: target) }
                 throw error
             }
@@ -125,7 +144,7 @@ enum Installer {
             throw error
         }
         // Only one stays, or macOS might open the other one later.
-        for old in Location.allCases where old != place && files.fileExists(atPath: old.app.path) {
+        for old in Location.allCases where old != place && files.fileExists(atPath: old.app.path) && !isForeign(old.app) {
             try? files.trashItem(at: old.app, resultingItemURL: nil)
         }
     }
@@ -139,7 +158,7 @@ enum Installer {
     /// Intact, and signed by whoever signed the app that is running.
     private static func isGenuine(_ app: URL) -> Bool {
         var me: SecCode?, myFile: SecStaticCode?, rule: SecRequirement?, file: SecStaticCode?
-        guard Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier,
+        guard !isForeign(app),
               SecCodeCopySelf([], &me) == errSecSuccess, let me,
               SecCodeCopyStaticCode(me, [], &myFile) == errSecSuccess, let myFile,
               SecCodeCopyDesignatedRequirement(myFile, [], &rule) == errSecSuccess, let rule,

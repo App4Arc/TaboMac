@@ -1,6 +1,10 @@
+#if DEBUG
 import AppKit
 import ScreenCaptureKit
 
+/// Debug builds only. In the app people install, any program could start it to
+/// learn which windows are open, with the permissions given to TaboMac.
+///
 /// `TaboMac --diagnose <file>` scans once, writes counts as JSON and quits.
 /// No window, no shortcut, no permission prompt, and never a window title.
 /// It also says how each window's picture was taken: method, size, and why one
@@ -138,3 +142,4 @@ enum Diagnose {
         return p[at..<(at + 3)].map(Int.init)
     }
 }
+#endif

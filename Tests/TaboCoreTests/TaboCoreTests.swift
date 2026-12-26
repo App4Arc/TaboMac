@@ -948,4 +948,20 @@ final class ClosingCardsTests: XCTestCase {
         XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: true), .keepOwn)
         XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: false), .keepOther)
     }
+
+    func testTitlesFromOtherAppsAreCut() {
+        XCTAssertEqual(Limits.text("Inbox"), "Inbox")
+        XCTAssertEqual(Limits.text("a\nb\r\nc\u{2028}d"), "a b c d")
+        XCTAssertEqual(Limits.text(String(repeating: "👩‍👩‍👧", count: 100_000)).count, Limits.longestText)
+    }
+
+    func testPictureSizesStayUsable() {
+        XCTAssertEqual(Limits.picture(of: CGSize(width: 1600, height: 1000), height: 500)?.width, 800)
+        XCTAssertEqual(Limits.picture(of: CGSize(width: 1600, height: 1000), height: 500)?.height, 500)
+        XCTAssertEqual(Limits.picture(of: CGSize(width: 1e300, height: 2), height: 500)?.width, 4096)
+        XCTAssertEqual(Limits.picture(of: CGSize(width: 2, height: 1e300), height: 500)?.width, 1)
+        for bad in [CGSize.zero, CGSize(width: -5, height: 10), CGSize(width: CGFloat.nan, height: 10), CGSize(width: 10, height: CGFloat.infinity)] {
+            XCTAssertTrue(Limits.picture(of: bad, height: 500) == nil)
+        }
+    }
 }

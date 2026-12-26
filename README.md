@@ -85,11 +85,19 @@ Settings has a switch each for Dock previews, music controls and calendar events
 
 ## Privacy
 
-TaboMac has no network code. Window previews are taken only while the switcher or a Dock panel is open and kept in memory only, and key presses are never stored.
+TaboMac has no network code. Window previews are taken only while the switcher or a Dock panel is open. They are kept in memory only, and dropped 30 seconds after the last panel closed. Key presses are never stored.
 
 - **Calendar:** events are read only while they are shown. They are never stored, changed or sent anywhere.
 - **Music:** the track and artist are read only while the panel of that app is open. Artwork is shown only if the app hands over the picture itself, which Apple Music does. Spotify only gives a web address, so its icon is shown instead.
 - **Dock:** the Dock tells TaboMac which icon the pointer is on. The pointer itself is followed only while it is on an app icon or a panel is open.
+
+## Security
+
+- macOS blocks other programs from loading code into TaboMac or reading its memory (hardened runtime).
+- TaboMac takes no commands from other programs: no web address of its own, no scripting, no options when it is started.
+- An update is installed only if it is intact and signed with the same certificate as the installer. This is checked before and after it is copied.
+- TaboMac never asks for an administrator password, and leaves macOS's own download check in place.
+- It is signed with a certificate made on the developer's Mac, not one from Apple. So macOS can't tell you who made it, and you have to click **Open Anyway**. Download it only from this page.
 
 ## Known limits
 
@@ -125,8 +133,7 @@ Sources/TaboMac/
   WindowActions      close, minimize, resize and quit, for both panels
   CardButtons        the buttons on a preview
   Spaces             tells open windows on other Spaces from closed ones
-  Diagnose           `TaboMac --diagnose <file>`: window counts and how each
-                     picture was taken, as JSON, no titles
+  Diagnose           window counts for finding problems. Debug builds only
   WindowPicture      one picture of one window, also when it is minimized
   Previews           window pictures (ScreenCaptureKit)
   Switcher*          the panel and the switching session

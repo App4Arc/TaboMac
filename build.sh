@@ -25,7 +25,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 # ── Signing ────────────────────────────────────────────────────────────────
-# macOS remembers "Always Allow" (Keychain), Accessibility and Screen Recording permission per
+# macOS remembers Accessibility and Screen Recording permission per
 # signing identity. Ad-hoc signatures change on every build, so macOS kept
 # asking again. We create one local self-signed certificate, once, and reuse it,
 # so permissions stick across launches, logins and future updates.
@@ -45,7 +45,10 @@ ensure_identity() {
 
     echo "▸ Creating a local signing certificate (one time only)"
     echo "  macOS may ask for your login password to trust it. This happens once."
-    local tmp; tmp="$(mktemp -d)"
+    # Only this account can read the folder. It holds the key for a moment, and
+    # goes away even if this is interrupted.
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
     cat > "$tmp/cert.cnf" <<CNF
 [ req ]
 distinguished_name = dn
@@ -59,13 +62,12 @@ keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
 CNF
     /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$tmp/cert.cnf" \
-        -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+        -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null 2>&1 || return 1
     /usr/bin/openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -name "$IDENTITY" \
-        -out "$tmp/id.p12" -passout pass:tabomac >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
-    security import "$tmp/id.p12" -k "$LOGIN_KC" -P tabomac -T /usr/bin/codesign >/dev/null 2>&1 \
-        || { rm -rf "$tmp"; return 1; }
+        -out "$tmp/id.p12" -passout pass:tabomac >/dev/null 2>&1 || return 1
+    # -x: the key can't be taken out of the keychain again.
+    security import "$tmp/id.p12" -k "$LOGIN_KC" -P tabomac -x -T /usr/bin/codesign >/dev/null 2>&1 || return 1
     security add-trusted-cert -r trustRoot -p codeSign -k "$LOGIN_KC" "$tmp/cert.pem" >/dev/null 2>&1 || true
-    rm -rf "$tmp"
     security find-identity -p codesigning "$LOGIN_KC" 2>/dev/null | grep -q "\"$IDENTITY\""
 }
 

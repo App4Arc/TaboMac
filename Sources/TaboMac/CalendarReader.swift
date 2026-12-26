@@ -64,7 +64,7 @@ final class CalendarReader {
                 .filter { $0.startDate < day.end && ($0.endDate > day.start || $0.startDate == day.start) }
                 .sorted { ($0.isAllDay ? 0 : 1, $0.startDate, $0.title ?? "") < ($1.isAllDay ? 0 : 1, $1.startDate, $1.title ?? "") }
             let events = found.enumerated().map { index, event in
-                DayEvent(id: index, title: event.title ?? "Event",
+                DayEvent(id: index, title: Limits.text(event.title ?? "Event"),
                          time: EventList.time(start: event.startDate, end: event.endDate, isAllDay: event.isAllDay, on: day),
                          color: event.calendar?.cgColor)
             }
