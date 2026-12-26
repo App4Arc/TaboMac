@@ -149,7 +149,7 @@ struct WindowCard: View {
             if let icon = model.icons[item.pid] { Image(nsImage: icon).resizable().frame(width: 30, height: 30) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(item.appName).font(.system(size: 13, weight: .bold))
+                    Text(item.appName).font(.system(size: 13, weight: .bold)).minimumScaleFactor(0.8)
                     if let position {
                         Text(position)
                             .font(.system(size: 10, weight: .medium))

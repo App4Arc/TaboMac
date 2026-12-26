@@ -89,7 +89,7 @@ public struct DockPanelLayout: Equatable {
 
         func ask() -> Ask {
             defer { y += Self.askHeight + Self.gap }
-            return Ask(text: CGRect(x: p + 10, y: y, width: inner - 90, height: Self.askHeight),
+            return Ask(text: CGRect(x: p + 8, y: y, width: inner - 88, height: Self.askHeight),
                        button: CGRect(x: p + inner - 72, y: y + 8, width: 64, height: Self.askHeight - 16))
         }
         switch content.music {
