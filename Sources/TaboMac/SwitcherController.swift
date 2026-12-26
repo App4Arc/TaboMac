@@ -8,6 +8,7 @@ final class SwitcherController {
     private let tap: KeyboardTap
     private let model = SwitcherModel()
     private let previews: Previews
+    private let actions: WindowActions
     private lazy var surface = SwitcherSurface(model: model)
     private lazy var panel = FloatingPanel(surface: surface)
 
@@ -19,18 +20,21 @@ final class SwitcherController {
     /// A quick tap switches straight away, without flashing the panel.
     private let showDelay: TimeInterval = 0.1
 
-    init(store: WindowStore, tap: KeyboardTap, previews: Previews) {
+    init(store: WindowStore, tap: KeyboardTap, previews: Previews, actions: WindowActions) {
         self.store = store
         self.tap = tap
         self.previews = previews
+        self.actions = actions
         tap.onAction = { [weak self] in self?.perform($0) }
         surface.onHover = { [weak self] index in self?.select(index) }
-        surface.onClick = { [weak self] index, close in
+        surface.onClick = { [weak self] index, part in
             guard let self, isActive else { return }
             select(index)
-            if close, model.selectedItem?.window != nil {
-                closeSelected()
-            } else {
+            guard let item = model.selectedItem else { return }
+            switch part {
+            case .button(let button): self.actions.press(button, item)
+            case .snap(let snap): self.actions.snap(snap, item)
+            case .picture:
                 self.tap.endSession()
                 finish(switching: true)
             }
@@ -46,8 +50,9 @@ final class SwitcherController {
         case .begin: break
         case .step(let backwards): select(model.layout.step(from: model.selected, backwards: backwards))
         case .move(let direction): select(model.layout.neighbor(of: model.selected, direction))
-        case .closeWindow: closeSelected()
-        case .minimizeWindow: minimizeSelected()
+        case .closeWindow: press(.close)
+        case .minimizeWindow: press(.minimize)
+        case .resizeWindow: press(.resize)
         case .commit: finish(switching: true)
         case .cancel: finish(switching: false)
         }
@@ -94,6 +99,7 @@ final class SwitcherController {
         releaseTimer?.invalidate()
         previews.cancel()
         panel.orderOut(nil)
+        model.pointer.reset()
         if switching, let item = model.selectedItem { store.bringForward(item) }
     }
 
@@ -111,18 +117,8 @@ final class SwitcherController {
         if model.scroll != scroll { model.scroll = scroll }
     }
 
-    private func closeSelected() {
-        guard let item = model.selectedItem, item.window != nil else { return }
-        // The card goes away once the window is really gone. An app may ask
-        // about unsaved changes first.
-        store.scanner.close(item)
-        store.refreshSoon(after: 0.35)
-    }
-
-    private func minimizeSelected() {
-        guard let item = model.selectedItem, item.window != nil else { return }
-        store.scanner.setMinimized(item, !item.isMinimized)
-        store.refreshSoon(after: 0.35)
+    private func press(_ button: WindowButton) {
+        if let item = model.selectedItem { actions.press(button, item) }
     }
 
     // MARK: Contents
@@ -135,19 +131,22 @@ final class SwitcherController {
         guard isActive else { return }
 
         let byID = Dictionary(latest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let shown = Set(model.items.map(\.id))
-        let all = model.items.compactMap { byID[$0.id] } + latest.filter { !shown.contains($0.id) }
+        let shown = Dictionary(model.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let all = model.items.compactMap { byID[$0.id] } + latest.filter { shown[$0.id] == nil }
         let merged = arranged(all.filter { $0.window != nil } + all.filter { $0.window == nil })
         guard merged != model.items else { return }
 
         let selected = AppGroups.selection(after: model.items.map { (id: $0.id, app: $0.pid) }, selected: model.selected,
                                            in: merged.map { (id: $0.id, app: $0.pid) })
+        let isPointed = model.pointer.card == model.selected
         model.items = merged
         model.selected = selected
         updateLayout()
         if panel.isVisible {
             positionPanel()
-            if merged.contains(where: { !shown.contains($0.id) }) { capture() }
+            if isPointed { surface.followPointer() }
+            // New windows, and those that look different now.
+            if merged.contains(where: { shown[$0.id]?.size != $0.size || shown[$0.id]?.isAway != $0.isAway }) { capture() }
         }
     }
 

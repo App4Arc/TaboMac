@@ -9,6 +9,8 @@ enum WindowPicture {
         /// Minimized or hidden. For these, and for windows on other Spaces,
         /// macOS may return a blank picture, which counts as none.
         let isAway: Bool
+        /// Only for live pictures, which start over when it changes.
+        var size = CGSize.zero
     }
 
     /// One try, for `Diagnose`.

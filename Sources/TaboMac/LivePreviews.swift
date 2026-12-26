@@ -18,12 +18,17 @@ final class LivePreviews {
 
     private var task: Task<Void, Never>?
     private var wanted: [WindowPicture.Wanted] = []
+    private var needsList = false
     private var streams: [CGWindowID: WindowStream] = [:]
 
     /// Only the windows given last are kept up to date.
     func show(_ windows: [WindowPicture.Wanted], height: CGFloat, onImage: @escaping OnImage) {
+        // A stream keeps the shape it started with.
+        for old in wanted where !windows.contains(where: { $0.id == old.id && $0.size == old.size }) {
+            streams.removeValue(forKey: old.id)?.stop()
+            needsList = true
+        }
         wanted = windows
-        for id in Array(streams.keys) where !windows.contains(where: { $0.id == id }) { streams.removeValue(forKey: id)?.stop() }
         guard task == nil, !windows.isEmpty, Permissions.canCapture else { return }
         task = Task { [weak self] in await self?.run(height: height, onImage: onImage) }
     }
@@ -50,8 +55,9 @@ final class LivePreviews {
         var listed: TimeInterval = -.infinity
         while !Task.isCancelled {
             let now = ProcessInfo.processInfo.systemUptime
-            if now - listed > 3 || wanted.contains(where: { windows[$0.id] == nil && tracks[$0.id] == nil }) {
+            if now - listed > 3 || needsList || wanted.contains(where: { windows[$0.id] == nil && tracks[$0.id] == nil }) {
                 listed = now
+                needsList = false
                 if let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) {
                     windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
                 }

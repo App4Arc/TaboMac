@@ -8,6 +8,7 @@ final class DockPanelController {
 
     private let store: WindowStore
     private let previews: Previews
+    private let actions: WindowActions
     private let model = DockPanelModel()
     private lazy var surface = DockSurface(model: model)
     private lazy var panel = FloatingPanel(surface: surface)
@@ -35,9 +36,10 @@ final class DockPanelController {
     /// True while the switcher is on screen.
     var isBlocked: () -> Bool = { false }
 
-    init(store: WindowStore, previews: Previews) {
+    init(store: WindowStore, previews: Previews, actions: WindowActions) {
         self.store = store
         self.previews = previews
+        self.actions = actions
         watcher.onChange = { [weak self] in self?.dockReported($0) }
         surface.onMove = { [weak self] in self?.pointerMoved() }
         surface.onClick = { [weak self] in self?.click($0) }
@@ -195,6 +197,7 @@ final class DockPanelController {
         model.items = store.windows(of: pids)
         model.scroll = 0
         model.target = nil
+        model.pointer.reset()
         model.playing = nil
         model.artwork = nil
         model.events = nil
@@ -239,7 +242,7 @@ final class DockPanelController {
         panel.invalidateShadow()
         surface.updateTarget()
 
-        live.show(model.items.compactMap { item in item.pictured.map { .init(id: $0, isAway: item.isAway) } },
+        live.show(model.items.compactMap { item in item.pictured.map { .init(id: $0, isAway: item.isAway, size: item.size) } },
                   height: layout.cards.previewSize.height * screen.backingScaleFactor) { [weak self] id, image in
             guard let self, let card = self.card(of: id) else { return }
             model.images[card] = image
@@ -273,6 +276,7 @@ final class DockPanelController {
     /// Windows keep their places while the panel is open. New ones come last.
     func storeUpdated() {
         guard let anchor, hover.shown == anchor.app else { return }
+        if pids.isEmpty { return dismiss() }   // the app quit
         let latest = store.windows(of: pids)
         let byID = Dictionary(latest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let shown = Set(model.items.map(\.id))
@@ -291,12 +295,10 @@ final class DockPanelController {
             let item = model.items[index]
             dismiss()
             store.bringForward(item)
-        case .close(let index):
-            guard model.items.indices.contains(index), model.items[index].window != nil else { return }
-            // The card goes away once the window is really gone. An app may ask
-            // about unsaved changes first.
-            store.scanner.close(model.items[index])
-            store.refreshSoon(after: 0.35)
+        case .button(let index, let button):
+            if model.items.indices.contains(index) { actions.press(button, model.items[index]) }
+        case .snap(let index, let snap):
+            if model.items.indices.contains(index) { actions.snap(snap, model.items[index]) }
         case .previousTrack: send(.previous)
         case .playPause: send(.playPause)
         case .nextTrack: send(.next)
@@ -407,6 +409,7 @@ final class DockSurface: PanelSurface {
     override func mouseMoved(with event: NSEvent) { moved(event) }
     override func mouseExited(with event: NSEvent) {
         model.target = nil
+        model.pointer.reset()
         onMove?()
     }
 
@@ -419,14 +422,46 @@ final class DockSurface: PanelSurface {
     func updateTarget() {
         guard let window else { return }
         let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        let target = bounds.contains(p)
-            ? model.layout.target(at: CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y), scroll: model.scroll) : nil
+        let target = bounds.contains(p) ? target(at: CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)) : nil
+        switch target {
+        case .window(let index): move(index, .picture)
+        case .button(let index, let button): move(index, .button(button))
+        case .snap(let index, let snap): move(index, .snap(snap))
+        default: model.pointer.reset()
+        }
         if model.target != target { model.target = target }
     }
 
+    private func move(_ index: Int, _ part: CardPart) {
+        model.pointer.move(to: index, part, canResize: model.items.indices.contains(index) && model.items[index].canResize)
+    }
+
+    private func target(at point: CGPoint) -> DockPanelLayout.Target? {
+        model.layout.target(at: point, scroll: model.scroll, strip: model.pointer.strip) { [model] in
+            model.items.indices.contains($0) ? WindowActions.shown(model.items[$0]) : []
+        }
+    }
+
+    /// What the button went down on. Cards can move before it comes up again.
+    private var pressed: (target: DockPanelLayout.Target, id: WindowItem.ID?)?
+
+    private func hit(_ event: NSEvent) -> (target: DockPanelLayout.Target, id: WindowItem.ID?)? {
+        guard let target = target(at: point(of: event)) else { return nil }
+        switch target {
+        case .window(let i), .button(let i, _), .snap(let i, _):
+            return model.items.indices.contains(i) ? (target, model.items[i].id) : nil
+        default: return (target, nil)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) { pressed = hit(event) }
+
     override func mouseUp(with event: NSEvent) {
-        if let target = model.layout.target(at: point(of: event), scroll: model.scroll),
-           !(target == .today && model.isToday) { onClick?(target) }
+        defer { pressed = nil }
+        guard let hit = hit(event), let pressed, pressed == hit, !(hit.target == .today && model.isToday) else { return }
+        // By the second click of a double click, another card may be there.
+        if case .button(_, .close) = hit.target, event.clickCount > 1 { return }
+        onClick?(hit.target)
     }
 
     override func scrollWheel(with event: NSEvent) {

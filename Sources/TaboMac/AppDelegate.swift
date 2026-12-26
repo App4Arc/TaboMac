@@ -8,8 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = PermissionStatus()
     private let extras = ExtrasStatus()
     private let previews = Previews()
-    private lazy var switcher = SwitcherController(store: store, tap: tap, previews: previews)
-    private lazy var dock = DockPanelController(store: store, previews: previews)
+    private lazy var actions = WindowActions(store: store)
+    private lazy var switcher = SwitcherController(store: store, tap: tap, previews: previews, actions: actions)
+    private lazy var dock = DockPanelController(store: store, previews: previews, actions: actions)
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var permissionTimer: Timer?

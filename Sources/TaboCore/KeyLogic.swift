@@ -1,6 +1,7 @@
 import Foundation
 
 public enum KeyCode {
+    public static let f: Int64 = 3
     public static let w: Int64 = 13
     public static let returnKey: Int64 = 36
     public static let m: Int64 = 46
@@ -46,6 +47,7 @@ public enum SwitcherAction: Equatable {
     case move(Direction)
     case closeWindow
     case minimizeWindow
+    case resizeWindow
     case commit
     case cancel
 }
@@ -118,6 +120,7 @@ public struct KeyLogic {
         case KeyCode.down: return .move(.down)
         case KeyCode.w, KeyCode.delete: return input.isRepeat ? nil : .closeWindow
         case KeyCode.m: return input.isRepeat ? nil : .minimizeWindow
+        case KeyCode.f: return input.isRepeat ? nil : .resizeWindow
         case KeyCode.returnKey, KeyCode.space:
             end()
             return .commit

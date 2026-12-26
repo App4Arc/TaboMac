@@ -41,6 +41,25 @@ extension AXUIElement {
     }
 
     @discardableResult
+    func set(_ attribute: String, _ point: CGPoint) -> Bool {
+        var point = point
+        guard let value = AXValueCreate(.cgPoint, &point) else { return false }
+        return AXUIElementSetAttributeValue(self, attribute as CFString, value) == .success
+    }
+
+    @discardableResult
+    func set(_ attribute: String, _ size: CGSize) -> Bool {
+        var size = size
+        guard let value = AXValueCreate(.cgSize, &size) else { return false }
+        return AXUIElementSetAttributeValue(self, attribute as CFString, value) == .success
+    }
+
+    func isSettable(_ attribute: String) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(self, attribute as CFString, &settable) == .success && settable.boolValue
+    }
+
+    @discardableResult
     func perform(_ action: String) -> Bool {
         AXUIElementPerformAction(self, action as CFString) == .success
     }

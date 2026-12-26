@@ -9,6 +9,7 @@ final class DockPanelModel: ObservableObject {
     @Published var images: [WindowItem.ID: CGImage] = [:]
     @Published var layout = DockPanelLayout()
     @Published var scroll: CGFloat = 0
+    let pointer = CardPointer()
     /// What the pointer is on.
     @Published var target: DockPanelLayout.Target?
     @Published var playing: NowPlaying?
@@ -52,9 +53,8 @@ struct DockPanelView: View {
     private var windows: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(zip(model.items, layout.cards.cards).enumerated()), id: \.element.0.id) { index, card in
-                WindowTile(item: card.0, icon: model.icon, image: model.images[card.0.id], preview: layout.cards.previewFrame,
-                           isHovered: model.target == .window(index) || model.target == .close(index),
-                           isOnClose: model.target == .close(index))
+                WindowTile(item: card.0, icon: model.icon, image: model.images[card.0.id], layout: layout.cards, pointer: model.pointer,
+                           index: index, isHovered: isOn(index))
                     .frame(width: card.1.width, height: card.1.height)
                     .offset(x: card.1.minX, y: card.1.minY - model.scroll)
             }
@@ -62,6 +62,13 @@ struct DockPanelView: View {
         .frame(width: layout.windows.width, height: layout.windows.height, alignment: .topLeading)
         .clipped()
         .offset(x: layout.windows.minX, y: layout.windows.minY)
+    }
+
+    private func isOn(_ index: Int) -> Bool {
+        switch model.target {
+        case .window(index), .button(index, _), .snap(index, _): return true
+        default: return false
+        }
     }
 
     // MARK: Music
@@ -157,23 +164,17 @@ private struct WindowTile: View {
     let item: WindowItem
     let icon: NSImage?
     let image: CGImage?
-    let preview: CGRect
+    let layout: CardLayout
+    @ObservedObject var pointer: CardPointer
+    let index: Int
     let isHovered: Bool
-    let isOnClose: Bool
+    private var preview: CGRect { layout.previewFrame }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             HStack(spacing: 4) {
                 Text(WindowCard.title(of: item)).font(.system(size: 11.5)).lineLimit(1)
                 Spacer(minLength: 0)
-                if isHovered, item.window != nil {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(isOnClose ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                        .frame(width: 18, height: 18)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isOnClose ? Color.red : .clear))
-                        .accessibilityLabel("Close")
-                }
             }
             .padding(.leading, 8)
             .padding(.trailing, 4)
@@ -181,6 +182,9 @@ private struct WindowTile: View {
             WindowPreview(item: item, icon: icon, image: image)
                 .frame(width: preview.width, height: preview.height)
                 .offset(x: preview.minX, y: preview.minY)
+            if isHovered {
+                CardButtons(item: item, layout: layout, part: pointer.part, isStripOpen: pointer.strip == index)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(isHovered ? 0.14 : 0.05)))

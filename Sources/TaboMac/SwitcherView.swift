@@ -13,6 +13,7 @@ final class SwitcherModel: ObservableObject {
     @Published var layout = CardLayout()
     @Published var scroll: CGFloat = 0
     var showsHints = true
+    let pointer = CardPointer()
     var icons: [pid_t: NSImage] = [:]
 
     var selectedItem: WindowItem? { items.indices.contains(selected) ? items[selected] : nil }
@@ -50,7 +51,7 @@ struct SwitcherView: View {
                         .offset(x: tray.minX, y: tray.minY - model.scroll)
                 }
                 ForEach(cards) { card in
-                    WindowCard(model: model, index: card.index)
+                    WindowCard(model: model, pointer: model.pointer, index: card.index)
                         .frame(width: card.frame.width, height: card.frame.height)
                         .offset(x: card.frame.minX, y: card.frame.minY - model.scroll)
                 }
@@ -75,12 +76,12 @@ struct KeyHints: View {
     static let height: CGFloat = 28
 
     private static let next = ("Tab", "next"), move = ("← ↑ ↓ →", "move"), close = ("W", "close"),
-                       minimize = ("M", "minimize"), cancel = ("Esc", "cancel")
+                       minimize = ("M", "minimize"), resize = ("F", "fill"), cancel = ("Esc", "cancel")
 
     var body: some View {
         // The longest version that fits on the panel.
         ViewThatFits(in: .horizontal) {
-            line([Self.next, Self.move, Self.close, Self.minimize, Self.cancel])
+            line([Self.next, Self.move, Self.close, Self.minimize, Self.resize, Self.cancel])
             line([Self.next, Self.close, Self.cancel])
             line([Self.next, Self.cancel])
         }
@@ -108,6 +109,7 @@ struct KeyHints: View {
 /// One window: app and title above, its picture below.
 struct WindowCard: View {
     @ObservedObject var model: SwitcherModel
+    @ObservedObject var pointer: CardPointer
     let index: Int
 
     @ViewBuilder
@@ -122,10 +124,13 @@ struct WindowCard: View {
         let title = Self.title(of: item)
         let preview = model.layout.previewFrame
         return ZStack(alignment: .topLeading) {
-            header(item, title, position, isSelected)
+            header(item, title, position)
             WindowPreview(item: item, icon: model.icons[item.pid], image: model.images[item.id])
                 .frame(width: preview.width, height: preview.height)
                 .offset(x: preview.minX, y: preview.minY)
+            if isSelected {
+                CardButtons(item: item, layout: model.layout, part: pointer.part, isStripOpen: pointer.strip == index)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -142,7 +147,7 @@ struct WindowCard: View {
         return CardLabels.windowTitle(item.title, app: item.appName)
     }
 
-    private func header(_ item: WindowItem, _ title: String, _ position: String?, _ isSelected: Bool) -> some View {
+    private func header(_ item: WindowItem, _ title: String, _ position: String?) -> some View {
         HStack(spacing: 8) {
             // App first, then the window, so several windows of one app
             // are easy to tell from other apps and from each other.
@@ -167,12 +172,6 @@ struct WindowCard: View {
             .lineLimit(1)
             .truncationMode(.tail)
             Spacer(minLength: 0)
-            if isSelected, item.window != nil {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
-            }
         }
         .padding(.horizontal, 10)
         .frame(height: model.layout.headerHeight)

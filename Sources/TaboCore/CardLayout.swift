@@ -29,8 +29,6 @@ public struct CardLayout: Equatable {
         }
     }
 
-    public static let closeSize: CGFloat = 34
-
     public private(set) var cards: [CGRect] = []
     public private(set) var rows: [Range<Int>] = []
     /// Tints that tie the cards of one app together. An app that continues on
@@ -105,13 +103,6 @@ public struct CardLayout: Equatable {
 
     /// The card at a point in content coordinates.
     public func index(at point: CGPoint) -> Int? { cards.firstIndex { $0.contains(point) } }
-
-    /// The close button, in the top right corner of a card.
-    public func closeButton(of index: Int) -> CGRect? {
-        guard cards.indices.contains(index) else { return nil }
-        let card = cards[index], side = min(Self.closeSize, headerHeight)
-        return CGRect(x: card.maxX - side, y: card.minY, width: side, height: side)
-    }
 
     // MARK: Moving around
 

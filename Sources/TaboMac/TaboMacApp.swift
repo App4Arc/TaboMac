@@ -1,4 +1,5 @@
 import AppKit
+import TaboCore
 
 @main
 enum TaboMacMain {
@@ -20,6 +21,7 @@ enum Prefs {
     static let showWindowless = "showWindowless"
     static let showHints = "showHints"
     static let dockPreviews = "dockPreviews"
+    static let lastWindow = "lastWindow"
     static let musicControls = "musicControls"
     static let calendarEvents = "calendarEvents"
 
@@ -31,6 +33,7 @@ enum Prefs {
             showWindowless: true,
             showHints: true,
             dockPreviews: true,
+            lastWindow: LastWindowChoice.quit.rawValue,
             musicControls: true,
             calendarEvents: true
         ])

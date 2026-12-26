@@ -1,5 +1,6 @@
 import ServiceManagement
 import SwiftUI
+import TaboCore
 
 /// Keeps the permission rows in step with System Settings.
 @MainActor
@@ -76,6 +77,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.showMinimized) private var showMinimized = true
     @AppStorage(Prefs.showHidden) private var showHidden = true
     @AppStorage(Prefs.showWindowless) private var showWindowless = true
+    @AppStorage(Prefs.lastWindow) private var lastWindow = LastWindowChoice.quit
     @AppStorage(Prefs.dockPreviews) private var dockPreviews = true
     @AppStorage(Prefs.musicControls) private var musicControls = true
     @AppStorage(Prefs.calendarEvents) private var calendarEvents = true
@@ -115,6 +117,22 @@ struct SettingsView: View {
                 if let error = login.error { Text(error).font(.callout).foregroundStyle(.red) }
             }
 
+            Section("Closing") {
+                Picker("When I close an app's last window", selection: $lastWindow) {
+                    Text("Quit the app").tag(LastWindowChoice.quit)
+                    Text("Force quit at once").tag(LastWindowChoice.forceQuit)
+                    Text("Only close the window").tag(LastWindowChoice.closeOnly)
+                }
+                switch lastWindow {
+                case .quit:
+                    Text("If the app doesn't quit within a few seconds and asks nothing, it is forced to.")
+                        .font(.callout).foregroundStyle(.secondary)
+                case .forceQuit:
+                    Text("Unsaved changes are lost, without a question.").font(.callout).foregroundStyle(.red)
+                case .closeOnly: EmptyView()
+                }
+            }
+
             Section {
                 Toggle("Show windows when pointing at an app in the Dock", isOn: $dockPreviews)
                 Toggle("Music controls for Spotify and Apple Music", isOn: $musicControls).disabled(!dockPreviews)
@@ -137,8 +155,9 @@ struct SettingsView: View {
                 Tip(keys: shortcut.keys, text: "Tap once to go to the previous window")
                 Tip(keys: "Hold", text: "Keep the first key down to see everything. Tab moves on, ⇧ Tab moves back")
                 Tip(keys: "← ↑ ↓ →", text: "Move around. The mouse works too")
-                Tip(keys: "W", text: "Close the highlighted window")
+                Tip(keys: "W", text: "Close the highlighted window. The app quits with its last one")
                 Tip(keys: "M", text: "Minimize it, or bring it back")
+                Tip(keys: "F", text: "Fill the screen, or go back to the size before")
                 Tip(keys: "Esc", text: "Stay where you are")
             }
         }

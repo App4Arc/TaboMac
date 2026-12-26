@@ -1,0 +1,107 @@
+import AppKit
+import TaboCore
+
+/// What the buttons on the cards do, the same for the switcher and the Dock panel.
+@MainActor
+final class WindowActions {
+    private let store: WindowStore
+    /// Apps being quit, so that a second click doesn't start over.
+    private var quitting: Set<pid_t> = []
+
+    var choice: () -> LastWindowChoice = {
+        LastWindowChoice(rawValue: UserDefaults.standard.string(forKey: Prefs.lastWindow) ?? "") ?? .quit
+    }
+
+    init(store: WindowStore) { self.store = store }
+
+    static func shown(_ item: WindowItem) -> Set<WindowButton> {
+        // A running app with no window of its own may be part of macOS.
+        if item.window == nil, isProtected(item) { return [] }
+        return WindowButton.shown(hasWindow: item.window != nil, isElsewhere: item.isElsewhere,
+                                  isMinimized: item.isMinimized, isHidden: item.isHidden)
+    }
+
+    func press(_ button: WindowButton, _ item: WindowItem) {
+        guard Self.shown(item).contains(button) else { return }
+        switch button {
+        case .close: close(item)
+        case .minimize:
+            store.scanner.setMinimized(item, !item.isMinimized)
+            store.refreshSoon(after: 0.35)
+        case .resize: snap(.fill, item)
+        }
+    }
+
+    // MARK: Size and place
+
+    func snap(_ snap: Snap, _ item: WindowItem) {
+        guard item.canResize, Self.shown(item).contains(.resize) else { return }
+        // Accessibility counts from the top of the first screen.
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height) }
+        let screens = NSScreen.screens.map { (frame: flip($0.frame), free: flip($0.visibleFrame)) }
+        store.scanner.resize(item, snap, screens: screens) { [weak self] in self?.store.refresh() }
+    }
+
+    // MARK: Closing and quitting
+
+    /// The process a card was made for. Process ids are used again, so the
+    /// start time has to match as well.
+    private static func app(of item: WindowItem) -> NSRunningApplication? {
+        guard let app = NSRunningApplication(processIdentifier: item.pid), !app.isTerminated, app != .current,
+              app.launchDate == item.launched else { return nil }
+        return app
+    }
+
+    private static func isProtected(_ item: WindowItem) -> Bool {
+        guard let app = app(of: item) else { return true }
+        return ClosePlan.isProtected(bundleID: app.bundleIdentifier, path: app.bundleURL?.path, own: Bundle.main.bundleIdentifier)
+    }
+
+    private func close(_ item: WindowItem) {
+        guard !quitting.contains(item.pid) else { return }
+        Task {
+            var facts = await store.scanner.facts(item)
+            guard let app = Self.app(of: item) else { return store.refresh() }
+            facts.isProtected = Self.isProtected(item)
+            switch ClosePlan.make(facts, choice: choice()) {
+            case .nothing: break
+            case .closeWindow:
+                store.scanner.close(item)
+                store.refreshSoon(after: 0.35)
+            case .forceQuit:
+                app.forceTerminate()
+                store.refreshSoon(after: 0.35)
+            case .quit:
+                quitting.insert(item.pid)
+                await quit(app, item)
+                quitting.remove(item.pid)
+                store.refresh()
+            }
+        }
+    }
+
+    private func quit(_ app: NSRunningApplication, _ item: WindowItem) async {
+        if item.window != nil { store.scanner.close(item) }
+        var watch = QuitWatch(at: ProcessInfo.processInfo.systemUptime)
+        while true {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            var look = await store.scanner.look(after: item)
+            // `app` stands for this one process, even if its id is used again.
+            look.isRunning = !app.isTerminated
+            switch watch.next(look, at: ProcessInfo.processInfo.systemUptime) {
+            case .wait: break
+            case .quit:
+                store.refresh()
+                app.terminate()
+            case .force:
+                app.forceTerminate()
+                return
+            case .showUser:
+                if item.window != nil, look.isWindowOpen { store.bringForward(item) } else { app.activate() }
+                return
+            case .done: return
+            }
+        }
+    }
+}

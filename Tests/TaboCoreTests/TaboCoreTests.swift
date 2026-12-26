@@ -142,7 +142,6 @@ final class LayoutTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(f.minY, s)
                     XCTAssertLessThanOrEqual(f.maxY, s + l.viewport)
                     XCTAssertEqual(l.index(at: CGPoint(x: f.midX, y: f.midY)), i)
-                    XCTAssertTrue(l.closeButton(of: i).map { f.contains($0) } ?? false)
                 }
             }
         }
@@ -421,11 +420,15 @@ final class DockPanelTests: XCTestCase {
         }
     }
 
-    func testCloseButtonOfACard() {
+    func testButtonsOfACard() {
         let l = Layout(.init(windows: 2), side: .bottom, room: CGSize(width: 1400, height: 800))
         let card = l.cards.cards[1].offsetBy(dx: l.windows.minX, dy: l.windows.minY)
-        XCTAssertEqual(l.target(at: CGPoint(x: card.maxX - 8, y: card.minY + 8), scroll: 0), .close(1))
-        XCTAssertEqual(l.target(at: CGPoint(x: card.minX + 8, y: card.minY + 8), scroll: 0), .window(1))
+        func at(_ r: CGRect) -> CGPoint { CGPoint(x: card.minX + r.midX, y: card.minY + r.midY) }
+        let green = at(l.cards.frame(of: .resize)), half = at(l.cards.frame(of: .rightHalf))
+        XCTAssertEqual(l.target(at: green, scroll: 0) { _ in [.resize] }, .button(1, .resize))
+        XCTAssertEqual(l.target(at: green, scroll: 0), .window(1))              // not shown
+        XCTAssertEqual(l.target(at: half, scroll: 0, strip: 1), .snap(1, .rightHalf))
+        XCTAssertEqual(l.target(at: half, scroll: 0, strip: 0), .window(1))     // open on the other card
     }
 
     func testWindowsStackBesideADockAtTheSide() {
@@ -602,5 +605,161 @@ final class CardLabelTests: XCTestCase {
         XCTAssertEqual(p[10], .init(number: 2, count: 3))
         XCTAssertEqual(p[20], .init(number: 3, count: 3))
         XCTAssertNil(p[5])
+    }
+}
+
+final class WindowButtonTests: XCTestCase {
+    func testButtonsAreInsideThePictureBigEnoughAndApart() {
+        for (shortest, header, inset) in [(CGFloat(96), CGFloat(48), CGFloat(8)), (72, 26, 6)] {
+            var m = CardLayout.Metrics(maxWidth: 700, maxHeight: 300)   // the smallest cards there are
+            m.shortest = shortest; m.headerHeight = header; m.inset = inset
+            let l = CardLayout(groups: [40], metrics: m)
+            XCTAssertEqual(l.previewSize.height, shortest)
+            let frames = WindowButton.allCases.map { l.frame(of: $0) } + Snap.allCases.map { l.frame(of: $0) }
+            for (i, f) in frames.enumerated() {
+                XCTAssertTrue(l.previewFrame.contains(f))
+                XCTAssertGreaterThanOrEqual(min(f.width, f.height), 20)
+                for g in frames[(i + 1)...] { XCTAssertFalse(f.insetBy(dx: 0.1, dy: 0.1).intersects(g)) }
+            }
+            // From the green button straight down is the strip.
+            let green = l.frame(of: .resize), at = CGPoint(x: green.midX, y: green.maxY + 0.5)
+            XCTAssertTrue(Snap.allCases.contains { l.frame(of: $0).contains(at) })
+        }
+    }
+
+    func testWhichButtonsAreShown() {
+        func shown(_ window: Bool = true, elsewhere: Bool = false, minimized: Bool = false, hidden: Bool = false) -> Set<WindowButton> {
+            WindowButton.shown(hasWindow: window, isElsewhere: elsewhere, isMinimized: minimized, isHidden: hidden)
+        }
+        XCTAssertEqual(shown(), [.close, .minimize, .resize])
+        XCTAssertEqual(shown(minimized: true), [.close, .minimize])
+        XCTAssertEqual(shown(hidden: true), [.close])
+        XCTAssertEqual(shown(false), [.close])
+        XCTAssertEqual(shown(false, elsewhere: true), [])
+    }
+
+    func testKeys() {
+        var k = KeyLogic()
+        XCTAssertFalse(k.handle(KeyInput(.down, KeyCode.f, .option)).swallow)
+        _ = k.handle(KeyInput(.down, KeyCode.tab, .option))
+        XCTAssertEqual(k.handle(KeyInput(.down, KeyCode.f, .option)).action, .resizeWindow)
+        XCTAssertNil(k.handle(KeyInput(.down, KeyCode.f, .option, isRepeat: true)).action)
+        XCTAssertTrue(k.isActive)
+    }
+}
+
+final class SnapTests: XCTestCase {
+    private let area = CGRect(x: -1601, y: 25, width: 1601, height: 875)
+    private let start = CGRect(x: -1200, y: 100, width: 700, height: 500)
+
+    private func moved(_ snap: Snap, _ from: CGRect, _ memory: SnapPlan.Memory?) -> (CGRect, SnapPlan.Memory?) {
+        let p = SnapPlan(snap, current: from, area: area, memory: memory)
+        return (p.frame, p.original.map { .init(original: $0, applied: p.frame, snap: snap) })
+    }
+
+    func testFillAndBack() {
+        let (full, memory) = moved(.fill, start, nil)
+        XCTAssertEqual(full, area)
+        let (back, none) = moved(.fill, full.offsetBy(dx: 1, dy: 1), memory)   // apps round a little
+        XCTAssertEqual(back, start)
+        XCTAssertNil(none)
+    }
+
+    func testHalvesThenFillStillRemembersTheStart() {
+        let (left, a) = moved(.leftHalf, start, nil)
+        let (right, b) = moved(.rightHalf, left, a)
+        XCTAssertEqual(left.minX, area.minX); XCTAssertEqual(right.maxX, area.maxX)
+        XCTAssertFalse(left.intersects(right))
+        let (full, c) = moved(.fill, right, b)
+        XCTAssertEqual(full, area)
+        XCTAssertEqual(moved(.fill, full, c).0, start)
+    }
+
+    func testAWindowTheUserMovedStartsOver() {
+        let (_, memory) = moved(.fill, start, nil)
+        let other = CGRect(x: -900, y: 200, width: 400, height: 300)
+        let (full, again) = moved(.fill, other, memory)
+        XCTAssertEqual(full, area)
+        XCTAssertEqual(again?.original, other)
+    }
+
+    func testMinimumSizesStayOnTheScreen() {
+        XCTAssertEqual(SnapPlan.settle(CGSize(width: 1000, height: 875), for: .rightHalf, in: area).x, area.maxX - 1000)
+        XCTAssertEqual(SnapPlan.settle(CGSize(width: 1000, height: 875), for: .leftHalf, in: area).x, area.minX)
+        XCTAssertEqual(SnapPlan.settle(CGSize(width: 2000, height: 900), for: .rightHalf, in: area).x, area.minX)
+    }
+
+    func testScreen() {
+        let screens = [CGRect(x: 0, y: 0, width: 1470, height: 956), CGRect(x: -1600, y: 0, width: 1600, height: 900)]
+        XCTAssertEqual(SnapPlan.screen(of: CGRect(x: -300, y: 10, width: 400, height: 300), among: screens), 1)
+        XCTAssertEqual(SnapPlan.screen(of: CGRect(x: -100, y: 10, width: 400, height: 300), among: screens), 0)
+        XCTAssertNil(SnapPlan.screen(of: start, among: []))
+    }
+}
+
+final class CloseTests: XCTestCase {
+    private func plan(window: Bool = true, others: Int = 0, uncertain: Bool = false, protected: Bool = false,
+                      _ choice: LastWindowChoice = .quit) -> ClosePlan {
+        ClosePlan.make(.init(hasWindow: window, others: others, isUncertain: uncertain, isProtected: protected), choice: choice)
+    }
+
+    func testOnlyTheLastWindowQuits() {
+        XCTAssertEqual(plan(), .quit)
+        XCTAssertEqual(plan(.forceQuit), .forceQuit)
+        XCTAssertEqual(plan(.closeOnly), .closeWindow)
+        for choice in LastWindowChoice.allCases {
+            XCTAssertEqual(plan(others: 1, choice), .closeWindow)
+            XCTAssertEqual(plan(uncertain: true, choice), .closeWindow)
+            XCTAssertEqual(plan(protected: true, choice), .closeWindow)
+        }
+    }
+
+    func testAppsWithoutAWindow() {
+        XCTAssertEqual(plan(window: false), .quit)
+        XCTAssertEqual(plan(window: false, .forceQuit), .forceQuit)
+        XCTAssertEqual(plan(window: false, .closeOnly), .quit)
+        XCTAssertEqual(plan(window: false, uncertain: true, .forceQuit), .nothing)
+        XCTAssertEqual(plan(window: false, protected: true, .forceQuit), .nothing)
+    }
+
+    func testSystemAppsAreProtected() {
+        func protected(_ id: String?, _ path: String?) -> Bool { ClosePlan.isProtected(bundleID: id, path: path, own: "com.tabomac.app") }
+        XCTAssertTrue(protected("com.apple.finder", "/System/Library/CoreServices/Finder.app"))
+        XCTAssertTrue(protected("com.apple.dock", nil))
+        XCTAssertTrue(protected("com.tabomac.app", "/Applications/TaboMac.app"))
+        XCTAssertTrue(protected("com.apple.anything", "/System/Library/CoreServices/Something.app"))
+        XCTAssertFalse(protected("com.apple.Notes", "/System/Applications/Notes.app"))
+        XCTAssertFalse(protected(nil, "/Users/me/tool"))
+    }
+
+    private func run(_ looks: [(TimeInterval, QuitWatch.Look)]) -> [QuitWatch.Step] {
+        var w = QuitWatch(at: 0)
+        return looks.map { w.next($0.1, at: $0.0) }
+    }
+
+    func testAnAppThatQuits() {
+        XCTAssertEqual(run([(0.2, .init(isWindowOpen: true)), (0.4, .init()), (0.6, .init()), (0.8, .init(isRunning: false))]),
+                       [.wait, .quit, .wait, .done])
+    }
+
+    func testAnAppThatIgnoresQuitIsForcedAfterAWhile() {
+        XCTAssertEqual(run([(0.2, .init()), (4.1, .init()), (4.3, .init())]), [.quit, .wait, .force])
+    }
+
+    func testADialogIsAlwaysLeftToTheUser() {
+        XCTAssertEqual(run([(0.2, .init(isWindowOpen: true, hasDialog: true))]), [.showUser])
+        XCTAssertEqual(run([(0.2, .init()), (0.5, .init(hasDialog: true))]), [.quit, .showUser])
+        XCTAssertEqual(run([(0.2, .init()), (9, .init(hasDialog: true, isFrozen: true))]), [.quit, .showUser])
+    }
+
+    func testWhateverMayBeAskingIsNotForced() {
+        XCTAssertEqual(run([(1, .init(isWindowOpen: true)), (1.6, .init(isWindowOpen: true)), (6, .init(isWindowOpen: true))]),
+                       [.wait, .quit, .showUser])
+        XCTAssertEqual(run([(0.2, .init()), (5, .init(hasOthers: true))]), [.quit, .showUser])
+        XCTAssertEqual(run([(0.2, .init()), (5, .init(isWindowOpen: true, isFrozen: true))]), [.quit, .force])
+    }
+
+    func testAWindowThatTakesThePlaceKeepsTheApp() {
+        XCTAssertEqual(run([(0.2, .init(hasOthers: true))]), [.done])
     }
 }

@@ -59,7 +59,7 @@ class PanelSurface: NSVisualEffectView {
 
 final class SwitcherSurface: PanelSurface {
     var onHover: ((Int) -> Void)?
-    var onClick: ((Int, _ onCloseButton: Bool) -> Void)?
+    var onClick: ((Int, CardPart) -> Void)?
     private let model: SwitcherModel
 
     init(model: SwitcherModel) {
@@ -71,14 +71,49 @@ final class SwitcherSurface: PanelSurface {
 
     override func mouseMoved(with event: NSEvent) {
         // Ignore the pointer simply being where the panel appeared.
-        guard event.deltaX != 0 || event.deltaY != 0, let point = content(event),
-              let index = model.layout.index(at: point) else { return }
+        guard event.deltaX != 0 || event.deltaY != 0 else { return }
+        guard let point = content(event), let index = model.layout.index(at: point),
+              model.items.indices.contains(index) else { return model.pointer.reset() }
         onHover?(index)
+        model.pointer.move(to: index, part(at: point, of: index), canResize: model.items[index].canResize)
     }
 
+    override func mouseExited(with event: NSEvent) { model.pointer.reset() }
+
+    /// What the button went down on. Cards can move before it comes up again.
+    private var pressed: (id: WindowItem.ID, part: CardPart)?
+
+    private func hit(_ event: NSEvent) -> (index: Int, id: WindowItem.ID, part: CardPart)? {
+        guard let point = content(event), let index = model.layout.index(at: point), model.items.indices.contains(index) else { return nil }
+        // Buttons are on the highlighted card only.
+        return (index, model.items[index].id, index == model.selected ? part(at: point, of: index) : .picture)
+    }
+
+    override func mouseDown(with event: NSEvent) { pressed = hit(event).map { ($0.id, $0.part) } }
+
     override func mouseUp(with event: NSEvent) {
-        guard let point = content(event), let index = model.layout.index(at: point) else { return }
-        onClick?(index, index == model.selected && model.layout.closeButton(of: index)?.contains(point) == true)
+        defer { pressed = nil }
+        guard let hit = hit(event), let pressed, pressed.id == hit.id, pressed.part == hit.part else { return }
+        // By the second click of a double click, another card may be there.
+        if hit.part == .button(.close), event.clickCount > 1 { return }
+        onClick?(hit.index, hit.part)
+    }
+
+    /// After the cards moved under a pointer that did not.
+    func followPointer() {
+        guard let window else { return }
+        let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(p),
+              let point = model.layout.contentPoint(CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y), scroll: model.scroll),
+              let index = model.layout.index(at: point), model.items.indices.contains(index) else { return model.pointer.reset() }
+        onHover?(index)
+        model.pointer.move(to: index, part(at: point, of: index), canResize: model.items[index].canResize)
+    }
+
+    private func part(at point: CGPoint, of index: Int) -> CardPart {
+        guard model.items.indices.contains(index) else { return .picture }
+        return model.layout.part(at: point, of: index, buttons: WindowActions.shown(model.items[index]),
+                                 isStripOpen: model.pointer.strip == index)
     }
 
     /// The pointer in content coordinates. Nil below the cards.

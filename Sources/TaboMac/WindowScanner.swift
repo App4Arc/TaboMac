@@ -15,6 +15,9 @@ struct WindowItem: Identifiable, Equatable {
     /// For an app card: its largest window on another Space, which macOS let us
     /// see but not reach.
     var elsewhere: CGWindowID?
+    /// When its process started, because process ids are used again.
+    var launched: Date?
+    var canResize = false
     var isElsewhere: Bool { elsewhere != nil }
     /// The window to take a picture of.
     var pictured: CGWindowID? { window ?? elsewhere }
@@ -28,6 +31,7 @@ struct AppRef: Sendable {
     let pid: pid_t
     let name: String
     let isHidden: Bool
+    let launched: Date?
 }
 
 /// Reads the window list from other apps. Everything here runs on its own
@@ -64,6 +68,10 @@ final class WindowScanner: @unchecked Sendable {
     private var known: [CGWindowID: Entry] = [:]
     private var observers: [pid_t: AXObserver] = [:]
     private var search = AwaySearch()
+    /// Things that look like windows from outside but are not, such as toolbars.
+    private var rejected: Set<CGWindowID> = []
+    private let sizing = DispatchQueue(label: "com.tabomac.sizing", qos: .userInteractive)
+    private var snapped: [CGWindowID: SnapPlan.Memory] = [:]   // used on `sizing` only
     private var counts: [pid_t: [String: Int]] = [:]   // of the last scan, for `diagnose`
     /// Counts only, never titles.
     private let log = Logger(subsystem: "com.tabomac.app", category: "windows")
@@ -84,11 +92,12 @@ final class WindowScanner: @unchecked Sendable {
         let all = Self.systemWindows([.optionAll, .excludeDesktopElements])
         let frames = Dictionary(all.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         search.keep(only: Set(frames.keys))
+        rejected.formIntersection(frames.keys)
         var foundAny = false
 
         for app in apps {
             let start = ProcessInfo.processInfo.systemUptime
-            let wanted = Set(unlisted(of: app.pid, in: all).filter {
+            let wanted = Set(unlisted(of: app.pid, isHidden: app.isHidden, in: all).filter {
                 search.isDue($0, now: start, lastSpaceChange: lastSpaceChange)
             })
             guard !wanted.isEmpty else { continue }
@@ -102,8 +111,12 @@ final class WindowScanner: @unchecked Sendable {
                 AXUIElementSetMessagingTimeout(element, 0.1)
                 let role = element.value(kAXRoleAttribute)
                 if role.error == .cannotComplete || role.error == .apiDisabled { break }   // frozen, or not allowed
-                guard role.value as? String == kAXWindowRole, let id = element.windowID, left.contains(id),
-                      let item = Self.read(element, id, app, frames[id]) else { continue }
+                guard role.value as? String == kAXWindowRole, let id = element.windowID, left.contains(id) else { continue }
+                guard let item = Self.read(element, id, app, frames[id]) else {
+                    rejected.insert(id)
+                    left.remove(id)
+                    continue
+                }
                 AXUIElementSetMessagingTimeout(element, 0.4)
                 known[id] = Entry(element: element, item: item, presence: Presence(foundAwayAt: start))
                 left.remove(id)
@@ -116,11 +129,18 @@ final class WindowScanner: @unchecked Sendable {
 
     /// Windows of an app that are open on some Space, but that the app did not
     /// tell us about. Some turn out not to be real windows, such as toolbars.
-    private func unlisted(of pid: pid_t, in all: [SystemWindow]) -> [CGWindowID] {
+    private func unlisted(of pid: pid_t, isHidden: Bool, in all: [SystemWindow]) -> [CGWindowID] {
         all.filter {
-            $0.pid == pid && known[$0.id] == nil && $0.frame.width >= 100 && $0.frame.height >= 100
-                && Spaces.isOnAny($0.id) == true
+            $0.pid == pid && known[$0.id] == nil && !rejected.contains($0.id) && $0.frame.width >= 100 && $0.frame.height >= 100
+                && Spaces.isOnAny($0.id) == true && (isHidden || !Self.isLeftover($0))
         }.map(\.id)
+    }
+
+    /// For a window its app doesn't list, of an app that isn't hidden. If it
+    /// belongs to the Space on show and still isn't drawn, it was closed, and
+    /// the app merely keeps it. Windows made for every Space do that.
+    private static func isLeftover(_ window: SystemWindow) -> Bool {
+        !window.isOnScreen && Spaces.isOnCurrent(window.id) == true
     }
 
     private func scanNow(_ apps: [AppRef], recent: [CGWindowID], lastSpaceChange: TimeInterval?) -> Result {
@@ -144,7 +164,12 @@ final class WindowScanner: @unchecked Sendable {
                 AXUIElementSetMessagingTimeout(window, 0.4)
                 count("listed", app.pid)
                 guard let id = window.windowID else { count("skippedNoWindowNumber", app.pid); continue }
-                guard let item = Self.read(window, id, app, frames[id]) else { count("skippedNotAWindow", app.pid); continue }
+                guard let item = Self.read(window, id, app, frames[id]) else {
+                    count("skippedNotAWindow", app.pid)
+                    rejected.insert(id)
+                    continue
+                }
+                rejected.remove(id)
                 next[id] = Entry(element: window, item: item, presence: Presence(listedAt: now))
                 listed.insert(id)
             }
@@ -197,7 +222,7 @@ final class WindowScanner: @unchecked Sendable {
         // Not yet if a window may still turn up on another Space.
         var elsewhere: [pid_t: (id: CGWindowID, size: CGSize)] = [:]
         for app in apps {
-            let outOfReach = unlisted(of: app.pid, in: all)
+            let outOfReach = unlisted(of: app.pid, isHidden: app.isHidden, in: all)
             elsewhere[app.pid] = outOfReach.compactMap { id in frames[id].map { (id: id, size: $0.size) } }
                 .max { $0.size.width * $0.size.height < $1.size.width * $1.size.height }
             if outOfReach.contains(where: { !search.wasSearched($0) }) { unsure.insert(app.pid) }
@@ -221,7 +246,7 @@ final class WindowScanner: @unchecked Sendable {
             let searchCounts = counts
             let result = scanNow(apps, recent: [], lastSpaceChange: nil)
             let all = Self.systemWindows([.optionAll, .excludeDesktopElements])
-            for app in apps { counts[app.pid, default: [:]]["stillUnlisted"] = unlisted(of: app.pid, in: all).count }
+            for app in apps { counts[app.pid, default: [:]]["stillUnlisted"] = unlisted(of: app.pid, isHidden: app.isHidden, in: all).count }
             for (pid, found) in searchCounts {
                 for (what, n) in found where what.hasPrefix("search") { counts[pid, default: [:]][what] = n }
             }
@@ -245,10 +270,11 @@ final class WindowScanner: @unchecked Sendable {
         default: return nil
         }
         return WindowItem(window: id, pid: app.pid, appName: app.name, title: title, size: size,
-                          isMinimized: minimized, isHidden: app.isHidden)
+                          isMinimized: minimized, isHidden: app.isHidden, launched: app.launched,
+                          canResize: window.isSettable(kAXSizeAttribute) || window.bool("AXFullScreen"))
     }
 
-    private typealias SystemWindow = (id: CGWindowID, pid: pid_t, frame: CGRect)
+    private typealias SystemWindow = (id: CGWindowID, pid: pid_t, frame: CGRect, isOnScreen: Bool)
 
     private static func systemWindows(_ options: CGWindowListOption) -> [SystemWindow] {
         let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
@@ -258,7 +284,7 @@ final class WindowScanner: @unchecked Sendable {
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
-            return (id, pid, frame)
+            return (id, pid, frame, info[kCGWindowIsOnscreen as String] as? Bool ?? false)
         }
     }
 
@@ -355,6 +381,98 @@ final class WindowScanner: @unchecked Sendable {
             guard let front, NSWorkspace.shared.frontmostApplication?.processIdentifier == front,
                   let url = app.bundleURL else { return }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    /// Everything that decides whether this is the app's last window. It looks
+    /// again rather than trust the list on show, which can leave windows out.
+    func facts(_ item: WindowItem) async -> ClosePlan.Facts {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                let now = others(than: item)
+                continuation.resume(returning: .init(hasWindow: item.window != nil, others: now.count,
+                                                     isUncertain: now.isUncertain || now.isFrozen))
+            }
+        }
+    }
+
+    /// How an app is doing after its window was closed.
+    func look(after item: WindowItem) async -> QuitWatch.Look {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                let now = others(than: item)
+                let dialog = now.windows.contains { window in
+                    if window.bool("AXModal") { return true }
+                    if window.elements(kAXChildrenAttribute).contains(where: { $0.string(kAXRoleAttribute) == kAXSheetRole }) { return true }
+                    guard window.windowID != item.window else { return false }
+                    return [kAXDialogSubrole, kAXSystemDialogSubrole].contains(window.string(kAXSubroleAttribute) ?? "")
+                }
+                continuation.resume(returning: .init(isWindowOpen: now.isOpen, hasDialog: dialog,
+                                                     hasOthers: now.count > 0 || now.isUncertain, isFrozen: now.isFrozen))
+            }
+        }
+    }
+
+    private func others(than item: WindowItem) -> (windows: [AXUIElement], count: Int, isUncertain: Bool, isFrozen: Bool, isOpen: Bool) {
+        let answer = AXUIElement.app(item.pid).value(kAXWindowsAttribute)
+        let windows = answer.value as? [AXUIElement] ?? []
+        let app = AppRef(pid: item.pid, name: item.appName, isHidden: item.isHidden, launched: item.launched)
+        let all = Self.systemWindows([.optionAll, .excludeDesktopElements])
+        let isHidden = NSRunningApplication(processIdentifier: item.pid)?.isHidden ?? true
+        let leftovers = isHidden || answer.error != .success ? [] : Set(all.filter { $0.pid == item.pid && Self.isLeftover($0) }.map(\.id))
+        let frames = Dictionary(all.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        var found: Set<CGWindowID> = []
+        for window in windows {
+            guard let id = window.windowID, id != item.window else { continue }
+            if Self.read(window, id, app, frames[id]) != nil { found.insert(id) } else { rejected.insert(id) }
+        }
+        var isUncertain = answer.error == .apiDisabled
+        for (id, entry) in known where entry.item.pid == item.pid && id != item.window && !found.contains(id) {
+            guard let frame = frames[id] else { continue }
+            if entry.item.isMinimized || (Spaces.isOnAny(id) != false && !leftovers.contains(id)) {
+                found.insert(id)
+            } else if let own = item.window.flatMap({ frames[$0] }), own == frame {
+                isUncertain = true   // perhaps a tab behind it
+            }
+        }
+        if unlisted(of: item.pid, isHidden: isHidden || answer.error != .success, in: all).contains(where: { $0 != item.window && !found.contains($0) }) { isUncertain = true }
+        let isOpen = item.window.map { id in
+            if windows.contains(where: { $0.windowID == id }) { return true }
+            if let element = element(item), element.value(kAXRoleAttribute).error == .invalidUIElement { return false }
+            return frames[id] != nil && Spaces.isOnAny(id) != false && !leftovers.contains(id)
+        } ?? false
+        return (windows, found.count, isUncertain, answer.error == .cannotComplete, isOpen)
+    }
+
+    /// Moves and sizes a window on its own screen. `screens` count from the top.
+    func resize(_ item: WindowItem, _ snap: Snap, screens: [(frame: CGRect, free: CGRect)], done: @escaping @MainActor () -> Void) {
+        sizing.async { [self] in
+            defer { DispatchQueue.main.async { done() } }
+            guard let id = item.window, let window = element(item) else { return }
+            if window.bool("AXFullScreen") {
+                window.set("AXFullScreen", false)
+                // The window can only be moved once the animation is over.
+                for _ in 0..<30 where window.bool("AXFullScreen") || !window.isSettable(kAXSizeAttribute) { usleep(100_000) }
+                usleep(700_000)
+            }
+            guard window.isSettable(kAXSizeAttribute), let current = window.frame,
+                  let screen = SnapPlan.screen(of: current, among: screens.map(\.frame)) else { return }
+            let area = screens[screen].free
+            let plan = SnapPlan(snap, current: current, area: area, memory: snapped[id])
+            // Place first, or the old place can limit the size. The size can
+            // move the window in turn, so place it again.
+            window.set(kAXPositionAttribute, plan.frame.origin)
+            window.set(kAXSizeAttribute, plan.frame.size)
+            window.set(kAXPositionAttribute, plan.frame.origin)
+            guard let original = plan.original else { snapped[id] = nil; return }
+            usleep(50_000)
+            if let size = window.frame?.size {
+                let place = SnapPlan.settle(size, for: snap, in: area)
+                if place != plan.frame.origin { window.set(kAXPositionAttribute, place) }
+            }
+            snapped[id] = window.frame.map { .init(original: original, applied: $0, snap: snap) }
+            let alive = lock.withLock { Set(elements.keys) }
+            snapped = snapped.filter { alive.contains($0.key) }
         }
     }
 

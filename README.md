@@ -7,11 +7,12 @@ The Mac's own ⌘ Tab only switches between apps. TaboMac shows the windows them
 ## Features
 
 - **One card per window, all the same size.** Windows of one app sit side by side, the last used first.
-- **Dock previews.** Rest the pointer on a running app's Dock icon to see all its windows live. Click one to switch to it, or close it with the ×.
+- **Dock previews.** Rest the pointer on a running app's Dock icon to see all its windows live. Click one to switch to it.
 - **Music and calendar in the Dock.** Spotify and Apple Music show the track, with previous, play and next. Calendar shows the day's events, with arrows to go from day to day.
 - **Every window counts:** windows on other desktops, full screen, minimized and hidden ones too.
 - **A quick tap** of ⌥ Tab goes back to the window you used before.
-- **Keyboard or mouse.** Close or minimize windows right from the switcher.
+- **Close, minimize and resize** any window right from its preview, in the switcher and in the Dock panel. Closing an app's last window quits the app.
+- **Keyboard or mouse,** whichever you like.
 - **Private.** No network code, and nothing is saved to disk except your settings.
 
 ## Install
@@ -48,15 +49,27 @@ Two more are only for the extras in the Dock. macOS asks for them when you click
 | ⌥ held, Tab | Open the switcher and move to the next card. ⇧ Tab moves back |
 | Arrow keys or mouse | Move around |
 | Release ⌥, Return, Space or click | Switch to the highlighted window |
-| W or Delete, or the × | Close the highlighted window |
-| M | Minimize it, or bring it back |
+| W or Delete, or the red button | Close the highlighted window. The app quits with its last one |
+| M, or the yellow button | Minimize it, or bring it back |
+| F, or the green button | Fill the screen, or go back to the size before |
 | Esc | Stay where you are |
 
 Apps are in the order you last used them, and so are the windows of each app. A quick tap always goes to the window you used before, also when that is not the next card. With many windows all cards get smaller together, and then the switcher scrolls.
 
-Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W and M do nothing there. You can turn these cards off in Settings, and the line of key hints too.
+Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W or the red button quits it. You can turn these cards off in Settings, and the line of key hints too.
 
 In Settings you can use ⌘ Tab instead of, or as well as, ⌥ Tab.
+
+## Close, minimize and resize
+
+The card you point at or have highlighted shows three buttons, the same in the switcher and in the Dock panel. The view stays open when you use them.
+
+- **Green** fills the screen without the menu bar and the Dock, and a second click goes back. Rest the pointer on it for the left half, the right half or the whole screen. It is gray for windows that can't be resized. A window in full screen leaves full screen first.
+- **Red** closes that window only. If it is the app's last window, counting other desktops, minimized and hidden ones, the app quits too.
+
+An app that doesn't quit within about 4 seconds is forced to, unless it seems to be asking something, such as whether to save. Then it comes to the front and you decide. If TaboMac can't be sure that a window is the last one, it only closes the window. Finder and other parts of macOS are never quit.
+
+In Settings, **When I close an app's last window** can be changed to **Force quit at once**, which loses unsaved changes without a question, or **Only close the window**.
 
 ## Dock previews
 
@@ -100,8 +113,11 @@ Sources/TaboCore/    keyboard rules, window order, layouts, Dock hover rules and
                      day navigation (unit tested)
 Sources/TaboMac/
   KeyboardTap        catches the shortcut system-wide
-  WindowScanner      lists windows, brings them forward, closes them
+  WindowScanner      lists windows, brings them forward, closes, minimizes
+                     and resizes them
   WindowStore        keeps the list, most recently used first
+  WindowActions      close, minimize, resize and quit, for both panels
+  CardButtons        the buttons on a preview
   Spaces             tells open windows on other Spaces from closed ones
   Diagnose           `TaboMac --diagnose <file>`: window counts and how each
                      picture was taken, as JSON, no titles

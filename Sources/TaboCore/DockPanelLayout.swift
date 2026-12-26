@@ -32,7 +32,7 @@ public struct DockPanelLayout: Equatable {
     }
 
     public enum Target: Equatable {
-        case window(Int), close(Int)
+        case window(Int), button(Int, WindowButton), snap(Int, Snap)
         case previousTrack, playPause, nextTrack, allowMusic
         case previousDay, nextDay, today, openCalendar, allowCalendar
     }
@@ -134,10 +134,17 @@ public struct DockPanelLayout: Equatable {
         return cards.index(at: CGPoint(x: point.x - windows.minX, y: point.y - windows.minY + scroll))
     }
 
-    public func target(at point: CGPoint, scroll: CGFloat) -> Target? {
+    /// `buttons` says which ones a card shows, and `strip` which card has its
+    /// strip open.
+    public func target(at point: CGPoint, scroll: CGFloat, strip: Int? = nil,
+                       buttons: (Int) -> Set<WindowButton> = { _ in [] }) -> Target? {
         if let i = card(at: point, scroll: scroll) {
             let inside = CGPoint(x: point.x - windows.minX, y: point.y - windows.minY + scroll)
-            return cards.closeButton(of: i)?.contains(inside) == true ? .close(i) : .window(i)
+            switch cards.part(at: inside, of: i, buttons: buttons(i), isStripOpen: strip == i) {
+            case .picture: return .window(i)
+            case .button(let button): return .button(i, button)
+            case .snap(let snap): return .snap(i, snap)
+            }
         }
         if let music {
             if music.previous.contains(point) { return .previousTrack }

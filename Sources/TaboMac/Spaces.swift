@@ -4,10 +4,14 @@ import ApplicationServices
 /// public call for this. Read only, and nil if macOS ever drops the call.
 enum Spaces {
     /// False for windows that exist but are not open, which many apps keep around.
-    static func isOnAny(_ id: CGWindowID) -> Bool? {
+    static func isOnAny(_ id: CGWindowID) -> Bool? { isOn(7, id) }
+
+    /// Whether it belongs to a Space that is showing now, even if it can't be seen.
+    static func isOnCurrent(_ id: CGWindowID) -> Bool? { isOn(5, id) }
+
+    private static func isOn(_ spaces: Int32, _ id: CGWindowID) -> Bool? {
         guard let calls else { return nil }
-        let everySpace: Int32 = 7   // current, other and full screen
-        guard let list = calls.copy(calls.connection(), everySpace, [NSNumber(value: id)] as CFArray) else { return nil }
+        guard let list = calls.copy(calls.connection(), spaces, [NSNumber(value: id)] as CFArray) else { return nil }
         return CFArrayGetCount(list.takeRetainedValue()) > 0
     }
 

@@ -64,7 +64,8 @@ final class WindowStore {
     static func runningApps() -> [AppRef] {
         NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0 != .current }
-            .map { AppRef(pid: $0.processIdentifier, name: $0.localizedName ?? "App", isHidden: $0.isHidden) }
+            .map { AppRef(pid: $0.processIdentifier, name: $0.localizedName ?? "App", isHidden: $0.isHidden,
+                          launched: $0.launchDate) }
     }
 
     func refresh() {
@@ -76,7 +77,7 @@ final class WindowStore {
             windowless = result.windowless.map {
                 let away = result.elsewhere[$0.pid]
                 return WindowItem(window: nil, pid: $0.pid, appName: $0.name, title: "", size: away?.size ?? .zero,
-                                  isMinimized: false, isHidden: $0.isHidden, elsewhere: away?.id)
+                                  isMinimized: false, isHidden: $0.isHidden, elsewhere: away?.id, launched: $0.launched)
             }.sorted { ($0.appName.lowercased(), $0.pid) < ($1.appName.lowercased(), $1.pid) }
             onUpdate?()
         }
