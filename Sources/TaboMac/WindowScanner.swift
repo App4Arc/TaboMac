@@ -12,9 +12,13 @@ struct WindowItem: Identifiable, Equatable {
     var size: CGSize
     var isMinimized: Bool
     var isHidden: Bool
-    /// For an app card: it does have a window on another Space, but one that
-    /// macOS would not let us reach.
-    var isElsewhere = false
+    /// For an app card: its largest window on another Space, which macOS let us
+    /// see but not reach.
+    var elsewhere: CGWindowID?
+    var isElsewhere: Bool { elsewhere != nil }
+    /// The window to take a picture of.
+    var pictured: CGWindowID? { window ?? elsewhere }
+    var isAway: Bool { isMinimized || isHidden }
 
     /// Apps without a window use negative numbers, so they never clash with windows.
     var id: Int64 { window.map(Int64.init) ?? -Int64(pid) }
@@ -37,8 +41,9 @@ final class WindowScanner: @unchecked Sendable {
         var stacking: [CGWindowID]
         /// Running apps with no window to offer.
         var windowless: [AppRef]
-        /// Those of them that do have a window somewhere, just out of reach.
-        var elsewhere: Set<pid_t>
+        /// For those of them that do have a window somewhere, just out of
+        /// reach: the largest one.
+        var elsewhere: [pid_t: (id: CGWindowID, size: CGSize)]
     }
 
     /// Called on the main thread.
@@ -192,10 +197,11 @@ final class WindowScanner: @unchecked Sendable {
         }
 
         // Not yet if a window may still turn up on another Space.
-        var elsewhere: Set<pid_t> = []
+        var elsewhere: [pid_t: (id: CGWindowID, size: CGSize)] = [:]
         for app in apps {
             let outOfReach = unlisted(of: app.pid, in: all)
-            if !outOfReach.isEmpty { elsewhere.insert(app.pid) }
+            elsewhere[app.pid] = outOfReach.compactMap { id in frames[id].map { (id: id, size: $0.size) } }
+                .max { $0.size.width * $0.size.height < $1.size.width * $1.size.height }
             if outOfReach.contains(where: { !search.wasSearched($0) }) { unsure.insert(app.pid) }
         }
         let windowless = Set(WindowlessApps.pids(running: apps.map(\.pid), withWindows: Set(offered.values.map(\.item.pid)),
@@ -207,7 +213,7 @@ final class WindowScanner: @unchecked Sendable {
     private func count(_ what: String, _ pid: pid_t, _ by: Int = 1) { counts[pid, default: [:]][what, default: 0] += by }
 
     /// One full round of scanning, as counts per app.
-    func diagnose(_ apps: [AppRef]) -> (counts: [pid_t: [String: Int]], scanMs: Int, searchMs: Int) {
+    func diagnose(_ apps: [AppRef]) -> (counts: [pid_t: [String: Int]], items: [WindowItem], scanMs: Int, searchMs: Int) {
         queue.sync {
             let start = ProcessInfo.processInfo.systemUptime
             _ = scanNow(apps, recent: [], lastSpaceChange: nil)
@@ -222,9 +228,9 @@ final class WindowScanner: @unchecked Sendable {
                 for (what, n) in found where what.hasPrefix("search") { counts[pid, default: [:]][what] = n }
             }
             for app in result.windowless {
-                counts[app.pid, default: [:]][result.elsewhere.contains(app.pid) ? "appCardElsewhere" : "appCard"] = 1
+                counts[app.pid, default: [:]][result.elsewhere[app.pid] != nil ? "appCardElsewhere" : "appCard"] = 1
             }
-            return (counts, Int((scanned - start) * 1000), Int((searched - scanned) * 1000))
+            return (counts, result.items, Int((scanned - start) * 1000), Int((searched - scanned) * 1000))
         }
     }
 

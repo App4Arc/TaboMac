@@ -74,8 +74,9 @@ final class WindowStore {
             stacking = result.stacking
             order.keep(only: Set(result.items.compactMap(\.window)).union(result.stacking))
             windowless = result.windowless.map {
-                WindowItem(window: nil, pid: $0.pid, appName: $0.name, title: "", size: .zero, isMinimized: false, isHidden: false,
-                           isElsewhere: result.elsewhere.contains($0.pid))
+                let away = result.elsewhere[$0.pid]
+                return WindowItem(window: nil, pid: $0.pid, appName: $0.name, title: "", size: away?.size ?? .zero,
+                                  isMinimized: false, isHidden: $0.isHidden, elsewhere: away?.id)
             }.sorted { ($0.appName.lowercased(), $0.pid) < ($1.appName.lowercased(), $1.pid) }
             onUpdate?()
         }
