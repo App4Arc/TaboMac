@@ -84,6 +84,7 @@ final class SwitcherSurface: PanelSurface {
 
     /// What the button went down on. Cards can move before it comes up again.
     private var pressed: (id: WindowItem.ID, part: CardPart)?
+    private var justClosed = false
 
     private func hit(_ event: NSEvent) -> (index: Int, id: WindowItem.ID, part: CardPart)? {
         guard let point = content(event), let index = model.layout.index(at: point), model.items.indices.contains(index) else { return nil }
@@ -95,9 +96,10 @@ final class SwitcherSurface: PanelSurface {
 
     override func mouseUp(with event: NSEvent) {
         defer { pressed = nil }
-        guard let hit = hit(event), let pressed, pressed.id == hit.id, pressed.part == hit.part else { return }
         // By the second click of a double click, another card may be there.
-        if hit.part == .button(.close), event.clickCount > 1 { return }
+        if event.clickCount > 1, justClosed { return }
+        guard let hit = hit(event), let pressed, pressed.id == hit.id, pressed.part == hit.part else { return }
+        justClosed = hit.part == .button(.close)
         onClick?(hit.index, hit.part)
     }
 

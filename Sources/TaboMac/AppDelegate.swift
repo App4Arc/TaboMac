@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
         if Installer.offer() { return }
-        Installer.quitOthers()
+        if Installer.handOver() { return }
         let isFirstRun = LoginItem.shared.turnOnOnce()
         addMenuBarIcon()
         switcher.onBegin = { [weak self] in self?.dock.dismiss() }

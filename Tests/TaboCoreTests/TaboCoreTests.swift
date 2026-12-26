@@ -862,3 +862,63 @@ final class LeftoverTests: XCTestCase {
         XCTAssertFalse(l.contains(2))
     }
 }
+
+final class ClosingCardsTests: XCTestCase {
+    func testAClosedCardLeavesAtOnceAndBringsNoEmptyOne() {
+        var c = ClosingCards()
+        c.begin(5, pid: 9, app: true)
+        XCTAssertTrue(c.hides(5, pid: 9, isWindow: true))
+        XCTAssertTrue(c.hides(-9, pid: 9, isWindow: false))
+        XCTAssertFalse(c.hides(6, pid: 9, isWindow: true))          // another window of the app
+        XCTAssertFalse(c.hides(-8, pid: 8, isWindow: false))
+        c.scanned(cards: [5], running: [9], at: 100)                 // still going on
+        XCTAssertTrue(c.hides(5, pid: 9, isWindow: true))
+        c.scanned(cards: [], running: [8], at: 101)                  // it quit
+        XCTAssertFalse(c.hides(-9, pid: 9, isWindow: false))
+    }
+
+    func testOnlyTheWindowLeavesIfTheAppIsNotToQuit() {
+        var c = ClosingCards()
+        c.begin(5, pid: 9, app: false)
+        XCTAssertTrue(c.hides(5, pid: 9, isWindow: true))
+        XCTAssertFalse(c.hides(-9, pid: 9, isWindow: false))
+    }
+
+    func testAWindowThatStaysComesBack() {
+        var c = ClosingCards()
+        c.begin(5, pid: 9, app: true)
+        c.end(5, pid: 9, worked: false, at: 1)
+        XCTAssertFalse(c.hides(5, pid: 9, isWindow: true))
+        XCTAssertFalse(c.hides(-9, pid: 9, isWindow: false))
+    }
+
+    func testAListThatLagsBehindDoesNotBringItBack() {
+        var c = ClosingCards()
+        c.begin(5, pid: 9, app: true)
+        c.end(5, pid: 9, worked: true, at: 10)
+        c.scanned(cards: [5], running: [9], at: 11)
+        XCTAssertTrue(c.hides(5, pid: 9, isWindow: true))
+        c.scanned(cards: [5], running: [9], at: 11.6)                // listed after all this time: real
+        XCTAssertFalse(c.hides(5, pid: 9, isWindow: true))
+        XCTAssertFalse(c.hides(-9, pid: 9, isWindow: false))
+    }
+
+    func testAClosedWindowIsForgottenOnceItLeavesTheList() {
+        var c = ClosingCards()
+        c.begin(5, pid: 9, app: true)
+        c.end(5, pid: 9, worked: true, at: 10)
+        c.scanned(cards: [], running: [9], at: 10.5)                 // the id of a window can come back
+        XCTAssertFalse(c.hides(5, pid: 9, isWindow: true))
+        XCTAssertTrue(c.hides(-9, pid: 9, isWindow: false))
+    }
+
+    func testTheNewerCopyStays() {
+        let old = AppVersion(version: "1.1.0", build: "9"), new = AppVersion(version: "1.1.0", build: "12")
+        for later in [true, false] {
+            XCTAssertEqual(CopyPlan(own: new, other: old, ownIsLater: later), .keepOwn)
+            XCTAssertEqual(CopyPlan(own: old, other: new, ownIsLater: later), .keepOther)
+        }
+        XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: true), .keepOwn)
+        XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: false), .keepOther)
+    }
+}

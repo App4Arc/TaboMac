@@ -53,3 +53,14 @@ public enum StartAtLogin {
         !wasDone && place == .applications && status == .off
     }
 }
+
+/// Which of two copies of the app keeps running. Two would both catch the
+/// shortcut, and macOS may open an old copy that is still somewhere on the disk.
+public enum CopyPlan: Equatable, Sendable {
+    case keepOwn, keepOther
+
+    /// The newer version. Of two equal ones, the one opened last.
+    public init(own: AppVersion, other: AppVersion, ownIsLater: Bool) {
+        self = own < other || (!(other < own) && !ownIsLater) ? .keepOther : .keepOwn
+    }
+}

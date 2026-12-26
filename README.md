@@ -58,7 +58,7 @@ Two more are only for the extras in the Dock. macOS asks for them when you click
 
 Apps are in the order you last used them, and so are the windows of each app. A quick tap always goes to the window you used before, also when that is not the next card. With many windows all cards get smaller together, and then the switcher scrolls.
 
-Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W or the red button quits it. You can turn these cards off in Settings, and the line of key hints too.
+Running apps with no open window come last. Choosing one opens it, like clicking it in the Dock. W or the red button quits it. An app whose last window you just closed gets no such card, unless it stays open. You can turn these cards off in Settings, and the line of key hints too.
 
 In Settings you can use ⌘ Tab instead of, or as well as, ⌥ Tab.
 

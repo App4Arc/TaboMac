@@ -65,48 +65,63 @@ final class WindowActions {
     }
 
     private func close(_ item: WindowItem) {
-        guard !quitting.contains(item.pid) else { return }
+        guard !quitting.contains(item.pid), Self.app(of: item) != nil else { return }
+        let mayQuit = !Self.isProtected(item) && (choice() != .closeOnly || item.window == nil)
+        store.beginClosing(item, app: false)
         Task {
             var facts = await store.scanner.facts(item)
-            guard let app = Self.app(of: item) else { return store.refresh() }
+            guard let app = Self.app(of: item) else { return store.endClosing(item, worked: true) }
             facts.isProtected = Self.isProtected(item)
             switch ClosePlan.make(facts, choice: choice()) {
-            case .nothing: break
+            case .nothing: store.endClosing(item, worked: false)
             case .closeWindow:
                 store.scanner.close(item)
-                refreshAfterAnimation()
+                store.endClosing(item, worked: await isGone(item))
             case .forceQuit:
+                store.beginClosing(item, app: mayQuit)
                 app.forceTerminate()
-                refreshAfterAnimation()
+                store.endClosing(item, worked: true)
             case .quit, .closeThenLook:
                 quitting.insert(item.pid)
-                await quit(app, item, wasUncertain: facts.isUncertain)
+                store.beginClosing(item, app: mayQuit)
+                let worked = await quit(app, item, wasUncertain: facts.isUncertain)
                 quitting.remove(item.pid)
-                store.refresh()
+                store.endClosing(item, worked: worked)
             }
         }
     }
 
-    private func quit(_ app: NSRunningApplication, _ item: WindowItem, wasUncertain: Bool) async {
+    /// Whether a window went away. One that asks something first does not.
+    private func isGone(_ item: WindowItem) async -> Bool {
+        for _ in 0..<10 {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            let look = await store.scanner.look(after: item)
+            if !look.isWindowOpen { return true }
+            if look.hasDialog { return false }
+        }
+        return false
+    }
+
+    /// True if nothing of the card is left to show.
+    private func quit(_ app: NSRunningApplication, _ item: WindowItem, wasUncertain: Bool) async -> Bool {
         if item.window != nil { store.scanner.close(item) }
         var watch = QuitWatch(at: ProcessInfo.processInfo.systemUptime, wasUncertain: wasUncertain)
         while true {
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: 100_000_000)
             var look = await store.scanner.look(after: item)
             // `app` stands for this one process, even if its id is used again.
             look.isRunning = !app.isTerminated
             switch watch.next(look, at: ProcessInfo.processInfo.systemUptime) {
             case .wait: break
             case .quit:
-                store.refresh()
                 if wasUncertain, choice() == .forceQuit { app.forceTerminate() } else { app.terminate() }
             case .force:
                 app.forceTerminate()
-                return
+                return true
             case .showUser:
                 if item.window != nil, look.isWindowOpen { store.bringForward(item) } else { app.activate() }
-                return
-            case .done: return
+                return false
+            case .done: return app.isTerminated || !look.isWindowOpen
             }
         }
     }

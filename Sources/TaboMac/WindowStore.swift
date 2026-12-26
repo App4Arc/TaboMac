@@ -12,6 +12,7 @@ final class WindowStore {
     private var stacking: [CGWindowID] = []
     private var windowless: [WindowItem] = []
     private var order = RecentOrder()
+    private var closing = ClosingCards()
     private var tokens: [NSObjectProtocol] = []
     private var pending: DispatchWorkItem?
     private var lastSpaceChange: TimeInterval?
@@ -76,6 +77,8 @@ final class WindowStore {
             order.keep(only: Set(result.items.compactMap(\.window)).union(result.stacking))
             // Finder always runs, so without windows there is nothing to show.
             let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier
+            closing.scanned(cards: Set(result.items.map(\.id)), running: Set(Self.runningApps().map(\.pid)),
+                            at: ProcessInfo.processInfo.systemUptime)
             windowless = result.windowless.filter { $0.pid != finder || result.elsewhere[$0.pid] != nil }.map {
                 let away = result.elsewhere[$0.pid]
                 return WindowItem(window: nil, pid: $0.pid, appName: $0.name, title: "", size: away?.size ?? .zero,
@@ -85,24 +88,40 @@ final class WindowStore {
         }
     }
 
+    /// Takes a card away at once, before its window is gone.
+    func beginClosing(_ item: WindowItem, app: Bool) {
+        closing.begin(item.id, pid: item.pid, app: app)
+        onUpdate?()
+    }
+
+    func endClosing(_ item: WindowItem, worked: Bool) {
+        closing.end(item.id, pid: item.pid, worked: worked, at: ProcessInfo.processInfo.systemUptime)
+        refresh()
+        if worked { DispatchQueue.main.asyncAfter(deadline: .now() + ClosingCards.lag + 0.1) { [weak self] in self?.refresh() } }
+    }
+
+    private func isShown(_ item: WindowItem) -> Bool {
+        !closing.hides(item.id, pid: item.pid, isWindow: item.window != nil)
+    }
+
     /// Windows first, then running apps that have none.
     var ordered: [WindowItem] {
         let defaults = UserDefaults.standard
         let minimized = defaults.bool(forKey: Prefs.showMinimized)
         let hidden = defaults.bool(forKey: Prefs.showHidden)
-        let visible = items.filter { (minimized || !$0.isMinimized) && (hidden || !$0.isHidden) }
+        let visible = items.filter { isShown($0) && (minimized || !$0.isMinimized) && (hidden || !$0.isHidden) }
         let byID = Dictionary(visible.compactMap { item in item.window.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
         let windows = order.sort(visible.compactMap(\.window), fallback: stacking).compactMap { byID[$0] }
-        return windows + (defaults.bool(forKey: Prefs.showWindowless) ? windowless : [])
+        return windows + (defaults.bool(forKey: Prefs.showWindowless) ? windowless.filter(isShown) : [])
     }
 
     /// Every window of some processes, also minimized and hidden ones, most
     /// recently used first. Including one that macOS lets us see but not reach.
     func windows(of pids: Set<pid_t>) -> [WindowItem] {
-        let mine = items.filter { pids.contains($0.pid) }
+        let mine = items.filter { pids.contains($0.pid) && isShown($0) }
         let byID = Dictionary(mine.compactMap { item in item.window.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
         return order.sort(mine.compactMap(\.window), fallback: stacking).compactMap { byID[$0] }
-            + windowless.filter { pids.contains($0.pid) && $0.isElsewhere }
+            + windowless.filter { pids.contains($0.pid) && $0.isElsewhere && isShown($0) }
     }
 
     func bringForward(_ item: WindowItem) {

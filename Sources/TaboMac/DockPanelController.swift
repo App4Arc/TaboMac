@@ -444,6 +444,7 @@ final class DockSurface: PanelSurface {
 
     /// What the button went down on. Cards can move before it comes up again.
     private var pressed: (target: DockPanelLayout.Target, id: WindowItem.ID?)?
+    private var justClosed = false
 
     private func hit(_ event: NSEvent) -> (target: DockPanelLayout.Target, id: WindowItem.ID?)? {
         guard let target = target(at: point(of: event)) else { return nil }
@@ -458,9 +459,10 @@ final class DockSurface: PanelSurface {
 
     override func mouseUp(with event: NSEvent) {
         defer { pressed = nil }
-        guard let hit = hit(event), let pressed, pressed == hit, !(hit.target == .today && model.isToday) else { return }
         // By the second click of a double click, another card may be there.
-        if case .button(_, .close) = hit.target, event.clickCount > 1 { return }
+        if event.clickCount > 1, justClosed { return }
+        guard let hit = hit(event), let pressed, pressed == hit, !(hit.target == .today && model.isToday) else { return }
+        if case .button(_, .close) = hit.target { justClosed = true } else { justClosed = false }
         onClick?(hit.target)
     }
 

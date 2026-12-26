@@ -14,8 +14,44 @@ enum Installer {
         return NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0 != .current && !$0.isTerminated }
     }
 
-    /// Two copies would both catch the shortcut. The one opened last stays.
     static func quitOthers() { for app in others { app.terminate() } }
+
+    private static var own: AppVersion { version(at: Bundle.main.bundleURL) ?? AppVersion(version: "0", build: "0") }
+    private static var watch: NSObjectProtocol?
+
+    /// Leaves one copy running, now and when another is opened later. True if
+    /// this is not the one.
+    static func handOver() -> Bool {
+        for app in others {
+            guard let url = app.bundleURL, let version = version(at: url) else { continue }
+            if CopyPlan(own: own, other: version, ownIsLater: true) == .keepOther {
+                NSApp.terminate(nil)
+                return true
+            }
+        }
+        // An old copy was opened, though a newer one is installed.
+        let installed = folder.appendingPathComponent("TaboMac.app")
+        if place == .other, let version = version(at: installed), own < version, isGenuine(installed) {
+            Task {
+                _ = try? await start(installed)
+                NSApp.terminate(nil)
+            }
+            return true
+        }
+        quitOthers()
+        watch = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                // A copy of the same or a newer version takes over by itself.
+                guard let app, app != .current, app.bundleIdentifier == Bundle.main.bundleIdentifier, let url = app.bundleURL,
+                      LaunchPlace(path: url.path, home: NSHomeDirectory()) != .temporary, let version = version(at: url),
+                      CopyPlan(own: own, other: version, ownIsLater: false) == .keepOwn else { return }
+                app.terminate()
+            }
+        }
+        return false
+    }
 
     // MARK: Asking
 
@@ -23,7 +59,7 @@ enum Installer {
     static func offer() -> Bool {
         guard place == .temporary else { return false }
         let target = folder.appendingPathComponent("TaboMac.app"), installed = version(at: target)
-        let plan = InstallPlan(own: version(at: Bundle.main.bundleURL) ?? AppVersion(version: "0", build: "0"), installed: installed)
+        let plan = InstallPlan(own: own, installed: installed)
         let alert = question(plan, installed)
         NSApp.activate(ignoringOtherApps: true)
         let choice = alert.runModal()
