@@ -78,18 +78,18 @@ final class WindowActions {
             case .forceQuit:
                 app.forceTerminate()
                 refreshAfterAnimation()
-            case .quit:
+            case .quit, .closeThenLook:
                 quitting.insert(item.pid)
-                await quit(app, item)
+                await quit(app, item, wasUncertain: facts.isUncertain)
                 quitting.remove(item.pid)
                 store.refresh()
             }
         }
     }
 
-    private func quit(_ app: NSRunningApplication, _ item: WindowItem) async {
+    private func quit(_ app: NSRunningApplication, _ item: WindowItem, wasUncertain: Bool) async {
         if item.window != nil { store.scanner.close(item) }
-        var watch = QuitWatch(at: ProcessInfo.processInfo.systemUptime)
+        var watch = QuitWatch(at: ProcessInfo.processInfo.systemUptime, wasUncertain: wasUncertain)
         while true {
             try? await Task.sleep(nanoseconds: 200_000_000)
             var look = await store.scanner.look(after: item)
@@ -99,7 +99,7 @@ final class WindowActions {
             case .wait: break
             case .quit:
                 store.refresh()
-                app.terminate()
+                if wasUncertain, choice() == .forceQuit { app.forceTerminate() } else { app.terminate() }
             case .force:
                 app.forceTerminate()
                 return

@@ -11,6 +11,9 @@ public enum ClosePlan: Equatable, Sendable {
     /// neither quits nor asks anything.
     case quit
     case forceQuit
+    /// Close the window. There may or may not be others, so look again
+    /// afterwards, and quit only once it is certain that none is left.
+    case closeThenLook
 
     public struct Facts: Equatable, Sendable {
         /// False for the card of an app without windows.
@@ -29,6 +32,7 @@ public enum ClosePlan: Equatable, Sendable {
 
     public static func make(_ facts: Facts, choice: LastWindowChoice) -> ClosePlan {
         let otherwise: ClosePlan = facts.hasWindow ? .closeWindow : .nothing
+        if facts.isUncertain, facts.others == 0, facts.hasWindow, !facts.isProtected, choice != .closeOnly { return .closeThenLook }
         guard facts.isLast, !facts.isProtected else { return otherwise }
         switch choice {
         case .quit: return .quit
@@ -48,6 +52,8 @@ public enum ClosePlan: Equatable, Sendable {
 /// Follows an app that was asked to quit, and says what to do next.
 public struct QuitWatch: Sendable {
     public static let closeLimit: TimeInterval = 1.5, quitLimit: TimeInterval = 4
+    /// How long other windows get to go away after a close.
+    public static let settleLimit: TimeInterval = 4
 
     public struct Look: Equatable, Sendable {
         public var isRunning: Bool
@@ -74,16 +80,33 @@ public struct QuitWatch: Sendable {
 
     private let start: TimeInterval
     private var asked: TimeInterval?
+    /// It was not clear that the closed window was the last one.
+    private let wasUncertain: Bool
+    private var looksWithoutWindows = 0
 
-    public init(at now: TimeInterval) { start = now }
+    public init(at now: TimeInterval, wasUncertain: Bool = false) {
+        start = now
+        self.wasUncertain = wasUncertain
+    }
 
     public mutating func next(_ look: Look, at now: TimeInterval) -> Step {
         guard look.isRunning else { return .done }
         if look.hasDialog { return .showUser }
         guard let asked else {
-            if look.isWindowOpen { return now - start < Self.closeLimit ? .wait : begin(now) }
-            // Closing can bring up another window, such as the next tab.
-            return look.hasOthers ? .done : begin(now)
+            if look.isWindowOpen {
+                looksWithoutWindows = 0
+                if now - start < Self.closeLimit { return .wait }
+                if !wasUncertain, !look.hasOthers { return begin(now) }
+                return now - start < Self.settleLimit ? .wait : .done
+            }
+            // Closing can bring up another window, such as the next tab. And
+            // parts of the closed one can stay until its animation is over.
+            if look.hasOthers || look.isFrozen {
+                looksWithoutWindows = 0
+                return now - start < Self.settleLimit ? .wait : .done
+            }
+            looksWithoutWindows += 1
+            return looksWithoutWindows >= (wasUncertain ? 3 : 1) ? begin(now) : .wait
         }
         guard now - asked >= Self.quitLimit else { return .wait }
         if look.isFrozen { return .force }

@@ -70,6 +70,7 @@ final class WindowScanner: @unchecked Sendable {
     private var search = AwaySearch()
     /// Things that look like windows from outside but are not, such as toolbars.
     private var rejected: Set<CGWindowID> = []
+    private var leftovers = Leftovers<CGWindowID>()
     private let sizing = DispatchQueue(label: "com.tabomac.sizing", qos: .userInteractive)
     private var snapped: [CGWindowID: SnapPlan.Memory] = [:]   // used on `sizing` only
     private var counts: [pid_t: [String: Int]] = [:]   // of the last scan, for `diagnose`
@@ -93,6 +94,7 @@ final class WindowScanner: @unchecked Sendable {
         let frames = Dictionary(all.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         search.keep(only: Set(frames.keys))
         rejected.formIntersection(frames.keys)
+        leftovers.keep(only: Set(frames.keys))
         var foundAny = false
 
         for app in apps {
@@ -130,10 +132,28 @@ final class WindowScanner: @unchecked Sendable {
     /// Windows of an app that are open on some Space, but that the app did not
     /// tell us about. Some turn out not to be real windows, such as toolbars.
     private func unlisted(of pid: pid_t, isHidden: Bool, in all: [SystemWindow]) -> [CGWindowID] {
-        all.filter {
-            $0.pid == pid && known[$0.id] == nil && !rejected.contains($0.id) && $0.frame.width >= 100 && $0.frame.height >= 100
-                && Spaces.isOnAny($0.id) == true && (isHidden || !Self.isLeftover($0))
+        let now = ProcessInfo.processInfo.systemUptime
+        return all.filter { window in
+            guard window.pid == pid, known[window.id] == nil, !rejected.contains(window.id), window.frame.width >= 100,
+                  window.frame.height >= 100, Spaces.isOnAny(window.id) == true else { return false }
+            if window.isOnScreen {
+                leftovers.sawOpen(window.id)
+            } else if !isHidden, Self.isLeftover(window) {
+                leftovers.sawUndrawn(window.id, at: now)
+                return false
+            } else if leftovers.contains(window.id) {
+                return false
+            }
+            return !isBar(window, in: all)
         }.map(\.id)
+    }
+
+    private func isBar(_ window: SystemWindow, in all: [SystemWindow]) -> Bool {
+        guard let space = Spaces.fullScreen(of: window.id) else { return false }
+        return all.contains {
+            $0.pid == window.pid && $0.id != window.id && known[$0.id] != nil && FullScreenBar.isBar(window.frame, of: $0.frame)
+                && Spaces.fullScreen(of: $0.id) == space
+        }
     }
 
     /// For a window its app doesn't list, of an app that isn't hidden. If it
@@ -172,6 +192,7 @@ final class WindowScanner: @unchecked Sendable {
                     continue
                 }
                 rejected.remove(id)
+                leftovers.sawOpen(id)
                 next[id] = Entry(element: window, item: item, presence: Presence(listedAt: now))
                 listed.insert(id)
             }

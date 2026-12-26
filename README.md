@@ -36,7 +36,7 @@ On first launch, a Settings window opens and asks for two permissions:
   - macOS 14 to 26: **Accessibility**
   - macOS 27: **Device Control and Data Access**
   - macOS 27.3 and later: **System & App Protection Override**. Click **+**, add TaboMac, then choose **Override System Protections**. macOS shows strong warnings here, because this grant is very broad.
-- **Screen Recording** (optional). It shows live previews instead of app icons. If they don't appear, click **Reopen TaboMac** in Settings.
+- **Screen Recording** (optional). It shows live previews instead of app icons. If they don't appear, click **Restart TaboMac** in Settings.
 
 Two more are only for the extras in the Dock. macOS asks for them when you click **Allow** in the Dock panel or in Settings, never before:
 
@@ -69,7 +69,7 @@ The card you point at or have highlighted shows three buttons, the same in the s
 - **Green** fills the screen without the menu bar and the Dock, and a second click goes back. Rest the pointer on it for the left half, the right half or the whole screen. It is gray for windows that can't be resized. A window in full screen leaves full screen first.
 - **Red** closes that window only. If it is the app's last window, counting other desktops, minimized and hidden ones, the app quits too.
 
-An app that doesn't quit within about 4 seconds is forced to, unless it seems to be asking something, such as whether to save. Then it comes to the front and you decide. If TaboMac can't be sure that a window is the last one, it only closes the window. Finder and other parts of macOS are never quit.
+An app that doesn't quit within about 4 seconds is forced to, unless it seems to be asking something, such as whether to save. Then it comes to the front and you decide. If TaboMac can't be sure that a window is the last one, it looks again for a few seconds and quits the app only once no window is left. Finder and other parts of macOS are never quit. Finder's card goes away with its last window.
 
 In Settings, **When I close an app's last window** can be changed to **Force quit at once**, which loses unsaved changes without a question, or **Only close the window**.
 

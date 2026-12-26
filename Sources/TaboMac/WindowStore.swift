@@ -74,7 +74,9 @@ final class WindowStore {
             items = result.items
             stacking = result.stacking
             order.keep(only: Set(result.items.compactMap(\.window)).union(result.stacking))
-            windowless = result.windowless.map {
+            // Finder always runs, so without windows there is nothing to show.
+            let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier
+            windowless = result.windowless.filter { $0.pid != finder || result.elsewhere[$0.pid] != nil }.map {
                 let away = result.elsewhere[$0.pid]
                 return WindowItem(window: nil, pid: $0.pid, appName: $0.name, title: "", size: away?.size ?? .zero,
                                   isMinimized: false, isHidden: $0.isHidden, elsewhere: away?.id, launched: $0.launched)

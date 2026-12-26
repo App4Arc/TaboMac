@@ -709,7 +709,9 @@ final class CloseTests: XCTestCase {
         XCTAssertEqual(plan(.closeOnly), .closeWindow)
         for choice in LastWindowChoice.allCases {
             XCTAssertEqual(plan(others: 1, choice), .closeWindow)
-            XCTAssertEqual(plan(uncertain: true, choice), .closeWindow)
+            XCTAssertEqual(plan(others: 1, uncertain: true, choice), .closeWindow)
+            XCTAssertEqual(plan(uncertain: true, choice), choice == .closeOnly ? .closeWindow : .closeThenLook)
+            XCTAssertEqual(plan(uncertain: true, protected: true, choice), .closeWindow)
             XCTAssertEqual(plan(protected: true, choice), .closeWindow)
         }
     }
@@ -760,7 +762,26 @@ final class CloseTests: XCTestCase {
     }
 
     func testAWindowThatTakesThePlaceKeepsTheApp() {
-        XCTAssertEqual(run([(0.2, .init(hasOthers: true))]), [.done])
+        XCTAssertEqual(run([(0.2, .init(hasOthers: true)), (4.1, .init(hasOthers: true))]), [.wait, .done])
+    }
+
+    func testPartsOfTheClosedWindowMayTakeAMoment() {
+        XCTAssertEqual(run([(0.2, .init(hasOthers: true)), (1, .init(hasOthers: true)), (1.2, .init())]), [.wait, .wait, .quit])
+    }
+
+    private func unsure(_ looks: [(TimeInterval, QuitWatch.Look)]) -> [QuitWatch.Step] {
+        var w = QuitWatch(at: 0, wasUncertain: true)
+        return looks.map { w.next($0.1, at: $0.0) }
+    }
+
+    func testAnUncertainCloseQuitsOnlyWhenNothingIsLeftForAWhile() {
+        XCTAssertEqual(unsure([(0.2, .init()), (0.4, .init()), (0.6, .init())]), [.wait, .wait, .quit])
+        XCTAssertEqual(unsure([(0.2, .init()), (0.4, .init(hasOthers: true)), (0.6, .init()), (0.8, .init()), (1, .init())]),
+                       [.wait, .wait, .wait, .wait, .quit])
+        XCTAssertEqual(unsure([(1, .init(hasOthers: true)), (4.1, .init(hasOthers: true))]), [.wait, .done])
+        XCTAssertEqual(unsure([(2, .init(isWindowOpen: true)), (4.1, .init(isWindowOpen: true))]), [.wait, .done])
+        XCTAssertEqual(unsure([(2, .init(isFrozen: true)), (4.1, .init(isFrozen: true))]), [.wait, .done])
+        XCTAssertEqual(unsure([(0.2, .init(hasDialog: true))]), [.showUser])
     }
 }
 
@@ -810,5 +831,34 @@ final class SetupTests: XCTestCase {
         XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .applications, status: .needsApproval))
         XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .temporary, status: .off))
         XCTAssertFalse(StartAtLogin.shouldTurnOn(wasDone: false, place: .other, status: .off))
+    }
+}
+
+final class LeftoverTests: XCTestCase {
+    func testTheBarOfAFullScreenWindow() {
+        let window = CGRect(x: 0, y: 148, width: 1470, height: 808)          // measured in Brave
+        XCTAssertTrue(FullScreenBar.isBar(CGRect(x: 0, y: 33, width: 1470, height: 151), of: window))
+        XCTAssertFalse(FullScreenBar.isBar(CGRect(x: 0, y: 33, width: 735, height: 151), of: window))
+        XCTAssertFalse(FullScreenBar.isBar(CGRect(x: 0, y: 33, width: 1470, height: 900), of: window))
+        XCTAssertFalse(FullScreenBar.isBar(CGRect(x: 0, y: 500, width: 1470, height: 151), of: window))
+        // The other half of a split view is a real window.
+        let half = CGRect(x: 0, y: 33, width: 730, height: 923)
+        XCTAssertFalse(FullScreenBar.isBar(CGRect(x: 740, y: 33, width: 730, height: 923), of: half))
+        XCTAssertFalse(FullScreenBar.isBar(half, of: half))
+    }
+
+    func testLeftoversAreRememberedOnlyAfterAWhile() {
+        var l = Leftovers<Int>()
+        l.sawUndrawn(1, at: 10)
+        XCTAssertFalse(l.contains(1))
+        l.sawUndrawn(1, at: 12.5)
+        XCTAssertTrue(l.contains(1))
+        l.sawOpen(1)
+        XCTAssertFalse(l.contains(1))
+        l.sawUndrawn(1, at: 20)
+        XCTAssertFalse(l.contains(1))
+        l.sawUndrawn(2, at: 20); l.sawUndrawn(2, at: 23)
+        l.keep(only: [1])
+        XCTAssertFalse(l.contains(2))
     }
 }
