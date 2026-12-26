@@ -7,17 +7,49 @@ import TaboCore
 @MainActor
 enum Installer {
     static var place: LaunchPlace { LaunchPlace(path: Bundle.main.bundlePath, home: NSHomeDirectory()) }
-    static let folder = URL(fileURLWithPath: "/Applications")
+    enum Location: CaseIterable {
+        case system, user
+        var folder: URL {
+            switch self {
+            case .system: URL(fileURLWithPath: "/Applications", isDirectory: true)
+            case .user: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+            }
+        }
+        var app: URL { folder.appendingPathComponent("TaboMac.app") }
+        var isWritable: Bool { self == .user || FileManager.default.isWritableFile(atPath: folder.path) }
+    }
 
-    private static var others: [NSRunningApplication] {
+    /// Where TaboMac is installed now, and which version. The newer one if there are two.
+    static var installed: (place: Location, version: AppVersion)? {
+        Location.allCases.compactMap { place in version(at: place.app).map { (place, $0) } }.max { $0.1 < $1.1 }
+    }
+
+    static var plan: InstallPlan { InstallPlan(own: own, installed: installed?.version) }
+
+    private static var copies: [NSRunningApplication] {
         guard let id = Bundle.main.bundleIdentifier else { return [] }
         return NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0 != .current && !$0.isTerminated }
     }
 
-    static func quitOthers() { for app in others { app.terminate() } }
+    private static func isInstaller(_ app: NSRunningApplication) -> Bool {
+        app.bundleURL.map { LaunchPlace(path: $0.path, home: NSHomeDirectory()) } == .temporary
+    }
+
+    /// Running copies, without a setup assistant that is still open.
+    private static var others: [NSRunningApplication] { copies.filter { !isInstaller($0) } }
+
+    private static func quitOthers() { for app in others { app.terminate() } }
 
     private static var own: AppVersion { version(at: Bundle.main.bundleURL) ?? AppVersion(version: "0", build: "0") }
-    private static var watch: NSObjectProtocol?
+    private static var watch: NSKeyValueObservation?
+
+    /// macOS sends no launch and quit notices for apps without a Dock icon,
+    /// such as this one, but its list of running apps has them.
+    private static func watchRunningApps(_ changed: @escaping @MainActor () -> Void) -> NSKeyValueObservation {
+        NSWorkspace.shared.observe(\.runningApplications) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { changed() } }
+        }
+    }
 
     /// Leaves one copy running, now and when another is opened later. True if
     /// this is not the one.
@@ -30,80 +62,23 @@ enum Installer {
             }
         }
         // An old copy was opened, though a newer one is installed.
-        let installed = folder.appendingPathComponent("TaboMac.app")
-        if place == .other, let version = version(at: installed), own < version, isGenuine(installed) {
+        if place == .other, let newest = installed, own < newest.version, isGenuine(newest.place.app) {
             Task {
-                _ = try? await start(installed)
+                _ = try? await start(newest.place.app)
                 NSApp.terminate(nil)
             }
             return true
         }
         quitOthers()
-        watch = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated {
-                // A copy of the same or a newer version takes over by itself.
-                guard let app, app != .current, app.bundleIdentifier == Bundle.main.bundleIdentifier, let url = app.bundleURL,
-                      LaunchPlace(path: url.path, home: NSHomeDirectory()) != .temporary, let version = version(at: url),
-                      CopyPlan(own: own, other: version, ownIsLater: false) == .keepOwn else { return }
+        // A copy of the same or a newer version takes over by itself.
+        watch = watchRunningApps {
+            for app in others {
+                guard let url = app.bundleURL, let version = version(at: url),
+                      CopyPlan(own: own, other: version, ownIsLater: false) == .keepOwn else { continue }
                 app.terminate()
             }
         }
         return false
-    }
-
-    // MARK: Asking
-
-    /// True if this copy is not to run, because it installs itself or quits.
-    static func offer() -> Bool {
-        guard place == .temporary else { return false }
-        let target = folder.appendingPathComponent("TaboMac.app"), installed = version(at: target)
-        let plan = InstallPlan(own: own, installed: installed)
-        let alert = question(plan, installed)
-        NSApp.activate(ignoringOtherApps: true)
-        let choice = alert.runModal()
-        // Going back is never the default button.
-        guard choice == (plan == .goBack ? .alertSecondButtonReturn : .alertFirstButtonReturn) else {
-            NSApp.terminate(nil)
-            return true
-        }
-        Task {
-            do { try await install(to: target) } catch {
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = "TaboMac could not be installed"
-                alert.informativeText = "\(error.localizedDescription)\n\n"
-                    + (error as? Problem == .damaged ? "Please download TaboMac again."
-                       : "You can drag TaboMac onto the Applications folder instead, and open it there.")
-                alert.runModal()
-            }
-            NSApp.terminate(nil)
-        }
-        return true
-    }
-
-    static func question(_ plan: InstallPlan, _ installed: AppVersion?) -> NSAlert {
-        let alert = NSAlert()
-        let login = "It opens by itself when you log in. You can turn that off in its Settings."
-        switch plan {
-        case .install:
-            alert.messageText = "Install TaboMac"
-            alert.informativeText = "This copies TaboMac to your Applications folder and starts it. " + login
-        case .update, .reinstall:
-            alert.messageText = plan == .update ? "Update TaboMac" : "Install TaboMac again"
-            alert.informativeText = "This replaces the TaboMac in your Applications folder and starts it. The replaced one goes to the Trash. " + login
-        case .goBack:
-            alert.messageText = "You already have a newer TaboMac"
-            alert.informativeText = "Version \(installed?.version ?? "") (\(installed?.build ?? "")) is in your Applications folder. This one is older."
-        }
-        let buttons = switch plan {
-        case .install, .reinstall: ["Install", "Not Now"]
-        case .update: ["Update", "Not Now"]
-        case .goBack: ["Keep the Newer One", "Replace It Anyway"]
-        }
-        for title in buttons { alert.addButton(withTitle: title) }
-        return alert
     }
 
     private static func version(at app: URL) -> AppVersion? {
@@ -117,15 +92,16 @@ enum Installer {
         case notWritable, damaged
         var errorDescription: String? {
             switch self {
-            case .notWritable: return "Your account can't change the Applications folder."
-            case .damaged: return "The copy did not pass its check. Nothing was changed."
+            case .notWritable: return "Your account can't change that folder. Go back and choose \"Just me\"."
+            case .damaged: return "The copy did not pass its check, so nothing was changed. Please download TaboMac again."
             }
         }
     }
 
     /// The version that is there keeps working if anything fails.
-    static func install(to target: URL) async throws {
-        let files = FileManager.default, folder = target.deletingLastPathComponent()
+    static func install(to place: Location) async throws {
+        let files = FileManager.default, folder = place.folder, target = place.app
+        if place == .user { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
         guard files.isWritableFile(atPath: folder.path) else { throw Problem.notWritable }
         let copy = folder.appendingPathComponent(".TaboMac-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: copy) }
@@ -148,10 +124,13 @@ enum Installer {
             if wasRunning { _ = try? await start(target) }
             throw error
         }
-        try await start(target)
+        // Only one stays, or macOS might open the other one later.
+        for old in Location.allCases where old != place && files.fileExists(atPath: old.app.path) {
+            try? files.trashItem(at: old.app, resultingItemURL: nil)
+        }
     }
 
-    private static func start(_ app: URL) async throws {
+    static func start(_ app: URL) async throws {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         _ = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
@@ -176,5 +155,35 @@ enum Installer {
               let call = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "SecTranslocateCreateOriginalPathForURL"),
               let found = unsafeBitCast(call, to: Find.self)(app as CFURL, nil) else { return app }
         return found.takeRetainedValue() as URL
+    }
+
+    // MARK: After installing
+
+    /// The disk image this copy is on.
+    static var disk: String? { InstallDisk.path(of: original(of: Bundle.main.bundleURL).path) }
+
+    private static var wait: NSKeyValueObservation?
+
+    /// Once the setup assistant that started this copy is closed, or at once if
+    /// there is none. `body` is told which.
+    static func afterSetup(_ body: @escaping @MainActor (Bool) -> Void) {
+        let disk = UserDefaults.standard.string(forKey: Prefs.ejectDisk)
+        UserDefaults.standard.removeObject(forKey: Prefs.ejectDisk)
+        guard copies.contains(where: isInstaller) else { return body(false) }
+        wait = watchRunningApps {
+            guard wait != nil, !copies.contains(where: isInstaller) else { return }
+            wait = nil
+            body(true)
+            if let disk { eject(disk) }
+        }
+    }
+
+    /// Never by force, and only a disk that has the installer on it.
+    private static func eject(_ disk: String) {
+        guard InstallDisk.path(of: disk + "/x") == disk, !Bundle.main.bundlePath.hasPrefix(disk + "/"),
+              version(at: URL(fileURLWithPath: disk + "/Install TaboMac.app")) != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            try? NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: disk))
+        }
     }
 }

@@ -9,7 +9,11 @@ public enum LaunchPlace: Equatable, Sendable {
     case other
 
     public init(path: String, home: String) {
-        if path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") {
+        // The one on the disk image is called "Install TaboMac". It stays the
+        // installer wherever it is dragged.
+        if path.split(separator: "/").last?.hasPrefix("Install ") == true {
+            self = .temporary
+        } else if path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") {
             self = .applications
         } else if path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") || path.hasPrefix(home + "/Downloads/") {
             self = .temporary
@@ -62,5 +66,43 @@ public enum CopyPlan: Equatable, Sendable {
     /// The newer version. Of two equal ones, the one opened last.
     public init(own: AppVersion, other: AppVersion, ownIsLater: Bool) {
         self = own < other || (!(other < own) && !ownIsLater) ? .keepOther : .keepOwn
+    }
+}
+
+/// The pages of the setup assistant.
+public enum SetupStep: Int, CaseIterable, Sendable {
+    case welcome, options, install, done
+
+    public var title: String {
+        switch self {
+        case .welcome: "Introduction"
+        case .options: "Location & Options"
+        case .install: "Installation"
+        case .done: "Summary"
+        }
+    }
+
+    /// Going back is possible until the installation starts.
+    public func canJump(to target: SetupStep) -> Bool {
+        target.rawValue < rawValue && self == .options
+    }
+}
+
+public enum SetupTaskState: Sendable { case pending, running, done, failed }
+
+public enum SetupProgress {
+    /// From 0 to 1. A running task counts for half.
+    public static func of(_ tasks: [SetupTaskState]) -> Double {
+        guard !tasks.isEmpty else { return 0 }
+        return tasks.reduce(0) { $0 + ($1 == .done ? 1 : $1 == .running ? 0.5 : 0) } / Double(tasks.count)
+    }
+}
+
+/// The disk image an installer came from, if ejecting it is safe to ask for.
+public enum InstallDisk {
+    public static func path(of installer: String) -> String? {
+        let parts = installer.split(separator: "/")
+        guard parts.count == 3, parts[0] == "Volumes" else { return nil }
+        return "/Volumes/" + parts[1]
     }
 }

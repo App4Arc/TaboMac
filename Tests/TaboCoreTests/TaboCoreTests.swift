@@ -810,6 +810,33 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(place("/Users/me/Downloads/TaboMac.app"), .temporary)
         XCTAssertEqual(place("/Users/me/Code/TaboMac/build/TaboMac.app"), .other)
         XCTAssertEqual(place("/Users/other/Applications/TaboMac.app"), .other)
+        // Dragged into Applications, the installer is still the installer.
+        XCTAssertEqual(place("/Applications/Install TaboMac.app"), .temporary)
+        XCTAssertEqual(place("/Users/me/Desktop/Install TaboMac.app"), .temporary)
+        XCTAssertEqual(place("/Users/me/Install stuff/TaboMac.app"), .other)
+    }
+
+    func testSetupStepsGoBackOnlyBeforeInstalling() {
+        XCTAssertEqual(SetupStep.allCases.map(\.title), ["Introduction", "Location & Options", "Installation", "Summary"])
+        for step in SetupStep.allCases {
+            for target in SetupStep.allCases {
+                XCTAssertEqual(step.canJump(to: target), step == .options && target == .welcome)
+            }
+        }
+    }
+
+    func testSetupProgress() {
+        XCTAssertEqual(SetupProgress.of([]), 0)
+        XCTAssertEqual(SetupProgress.of([.running, .pending]), 0.25)
+        XCTAssertEqual(SetupProgress.of([.done, .failed]), 0.5)
+        XCTAssertEqual(SetupProgress.of([.done, .done]), 1)
+    }
+
+    func testOnlyTheDiskTheInstallerIsOnIsEjected() {
+        XCTAssertEqual(InstallDisk.path(of: "/Volumes/TaboMac 1/Install TaboMac.app"), "/Volumes/TaboMac 1")
+        XCTAssertNil(InstallDisk.path(of: "/Volumes/Backup/Apps/Install TaboMac.app"))     // not at the top: another kind of disk
+        XCTAssertNil(InstallDisk.path(of: "/Users/me/Downloads/Install TaboMac.app"))
+        XCTAssertNil(InstallDisk.path(of: "/Volumes/TaboMac"))
     }
 
     func testPlans() {

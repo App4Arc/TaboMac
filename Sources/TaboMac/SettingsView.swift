@@ -196,6 +196,16 @@ struct SettingsView: View {
                 Tip(keys: "F", text: "Fill the screen, or go back to the size before")
                 Tip(keys: "Esc", text: "Stay where you are")
             }
+
+            Section {} footer: {
+                VStack(spacing: 2) {
+                    Text("TaboMac \(Credit.version)")
+                    Link(Credit.text, destination: Credit.url).help(Credit.url.absoluteString)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 500, height: 760)

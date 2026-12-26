@@ -14,6 +14,12 @@ enum TaboMacMain {
     }
 }
 
+enum Credit {
+    static let text = "Developed by App4Arc"
+    static let url = URL(string: "https://app4arc.mahmudulmashrafe.com")!
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+}
+
 enum Prefs {
     static let shortcut = "shortcut"
     static let showMinimized = "showMinimized"
@@ -26,6 +32,8 @@ enum Prefs {
     static let calendarEvents = "calendarEvents"
     /// Opening at login was turned on once, or the user chose.
     static let loginDecided = "loginDecided"
+    /// The disk image to eject after installing.
+    static let ejectDisk = "ejectDisk"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

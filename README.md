@@ -20,11 +20,15 @@ The Mac's own ⌘ Tab only switches between apps. TaboMac shows the windows them
 You need a Mac with **Apple silicon** and **macOS 14 or later**. So far TaboMac has only been tested on macOS 27.3.1.
 
 1. Download **TaboMac.dmg** from the [Releases](https://github.com/mahmudulmashrafe/TaboMac/releases) page and open it.
-2. Double-click **TaboMac** in the window that opens.
+2. Double-click **Install TaboMac**.
 3. TaboMac is not notarized by Apple, so macOS blocks it the first time. Close the message, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
-4. Click **Install**. TaboMac copies itself to Applications and starts. If macOS blocks that copy too, allow it the same way.
+4. The setup assistant opens:
+   - **Introduction**: what TaboMac does, and its version
+   - **Location & Options**: for all users or just you, and whether TaboMac opens at login, shows windows from the Dock, and quits apps with their last window
+   - **Installation**: copies TaboMac and starts it. If macOS blocks that copy too, allow it the same way
+   - **Summary**: click **Done**. The installer disk ejects itself
 
-To update, do the same again and click **Update**. The old version goes to the Trash. You can also drag TaboMac onto **Applications** yourself, but then you have to open it from there once.
+To update, do the same again and click **Update**. The old version goes to the Trash, and your settings stay.
 
 TaboMac opens by itself when you log in. To change that, turn off **Open at login** in its Settings.
 
@@ -131,6 +135,10 @@ Sources/TaboMac/
   LivePreviews       live window pictures for that panel
   MusicRemote        Spotify and Apple Music, through fixed AppleScripts
   CalendarReader     one day's events (EventKit, read only)
-  Installer          the Install button when opened from the disk image
+  Installer, Setup*  the setup assistant when opened from the disk image
   SettingsView, Permissions, AppDelegate
 ```
+
+---
+
+Developed by [App4Arc](https://app4arc.mahmudulmashrafe.com)

@@ -14,10 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var permissionTimer: Timer?
+    private var setup: SetupWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
-        if Installer.offer() { return }
+        if Installer.place == .temporary {
+            let setup = SetupWindow()
+            self.setup = setup
+            return setup.show()
+        }
         if Installer.handOver() { return }
         let isFirstRun = LoginItem.shared.turnOnOnce()
         addMenuBarIcon()
@@ -32,7 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                name: UserDefaults.didChangeNotification, object: nil)
         checkPermissions()
         // The first run shows that it works, and that it opens at login.
-        if !tap.isRunning || isFirstRun { openSettings() }
+        // The setup assistant has said so already.
+        Installer.afterSetup { [weak self] hadSetup in
+            guard let self, !tap.isRunning || (isFirstRun && !hadSetup) else { return }
+            openSettings()
+        }
 
         // Permissions can change at any time, and macOS sends no notice.
         // Stopping the tap when access is taken away matters: a tap without
