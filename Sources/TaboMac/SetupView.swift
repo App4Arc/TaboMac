@@ -113,7 +113,7 @@ private struct SetupSidebar: View {
                 .resizable()
                 .frame(width: 64, height: 64)
             Text("TaboMac").font(.system(size: 17, weight: .semibold)).padding(.top, 10)
-            Text("Version \(Credit.version)").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("Version \(Credit.version) (\(Credit.build))").font(.system(size: 11)).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(SetupStep.allCases, id: \.self) { StepRow(model: model, step: $0) }
             }
@@ -186,7 +186,7 @@ private struct WelcomePage: View {
         case .install: "See and switch between all your windows. Setup takes a few seconds."
         case .update: "A newer version is ready. Your settings stay as they are."
         case .reinstall: "This version is already installed. Your settings stay as they are."
-        case .goBack: "Version \(model.installedVersion) is already installed. This one is older."
+        case .goBack: "Version \(model.installedVersion) is already installed. This one, \(Credit.version) (\(Credit.build)), is older."
         }
     }
 

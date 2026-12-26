@@ -199,7 +199,7 @@ struct SettingsView: View {
 
             Section {} footer: {
                 VStack(spacing: 2) {
-                    Text("TaboMac \(Credit.version)")
+                    Text("TaboMac \(Credit.version) (\(Credit.build))")
                     Link(Credit.text, destination: Credit.url).help(Credit.url.absoluteString)
                 }
                 .font(.callout)

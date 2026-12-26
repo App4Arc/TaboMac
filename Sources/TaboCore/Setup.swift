@@ -27,12 +27,13 @@ public struct AppVersion: Comparable, Sendable {
     public let version: String, build: String
     public init(version: String, build: String) { self.version = version; self.build = build }
 
+    /// The build number decides, as it only ever goes up. The version is just the
+    /// name people see: 1.0.0 (16) is newer than the test version 1.1.1 (15).
     public static func < (a: AppVersion, b: AppVersion) -> Bool {
-        switch a.version.compare(b.version, options: .numeric) {
-        case .orderedAscending: return true
-        case .orderedDescending: return false
-        case .orderedSame: return a.build.compare(b.build, options: .numeric) == .orderedAscending
-        }
+        a.build.compare(b.build, options: .numeric) == .orderedAscending
+    }
+    public static func == (a: AppVersion, b: AppVersion) -> Bool {
+        a.build.compare(b.build, options: .numeric) == .orderedSame
     }
 }
 

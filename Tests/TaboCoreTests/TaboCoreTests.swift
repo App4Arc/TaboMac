@@ -848,7 +848,13 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(plan("1.1.0", "10", over: ("1.0.0", "6")), .update)
         XCTAssertEqual(plan("1.1.0", "10", over: ("1.1.0", "10")), .reinstall)
         XCTAssertEqual(plan("1.1.0", "10", over: ("1.1.0", "11")), .goBack)
-        XCTAssertEqual(plan("1.9.0", "30", over: ("1.10.0", "2")), .goBack)
+        // Only the build counts, whatever the version is called.
+        XCTAssertEqual(plan("1.9.0", "30", over: ("1.10.0", "2")), .update)
+        for old in [("1.0.0", "6"), ("1.1.0", "14"), ("1.1.1", "15")] {
+            XCTAssertEqual(plan("1.0.0", "16", over: old), .update)
+            XCTAssertEqual(plan(old.0, old.1, over: ("1.0.0", "16")), .goBack)
+        }
+        XCTAssertEqual(plan("1.0.1", "17", over: ("1.0.0", "16")), .update)
     }
 
     func testOpeningAtLoginIsTurnedOnOnceAndOnlyFromApplications() {
@@ -945,6 +951,9 @@ final class ClosingCardsTests: XCTestCase {
             XCTAssertEqual(CopyPlan(own: new, other: old, ownIsLater: later), .keepOwn)
             XCTAssertEqual(CopyPlan(own: old, other: new, ownIsLater: later), .keepOther)
         }
+        let first = AppVersion(version: "1.0.0", build: "16"), test = AppVersion(version: "1.1.1", build: "15")
+        XCTAssertEqual(CopyPlan(own: first, other: test, ownIsLater: false), .keepOwn)
+        XCTAssertEqual(CopyPlan(own: test, other: first, ownIsLater: true), .keepOther)
         XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: true), .keepOwn)
         XCTAssertEqual(CopyPlan(own: new, other: new, ownIsLater: false), .keepOther)
     }
