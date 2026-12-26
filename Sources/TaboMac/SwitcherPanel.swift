@@ -11,7 +11,9 @@ final class FloatingPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         level = .popUpMenu
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Not `.stationary`: when any app leaves full screen, macOS takes a hidden
+        // stationary window off all other Spaces and never puts it back.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         animationBehavior = .none
         hidesOnDeactivate = false
         isReleasedWhenClosed = false

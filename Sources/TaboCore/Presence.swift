@@ -18,6 +18,12 @@ public struct Presence {
         isAway = true
     }
 
+    /// Apps list minimized windows on every Space. One that is brought back on
+    /// another Space drops off the list too, although no Space changed.
+    public mutating func broughtBack(isOnCurrentSpace: Bool) {
+        if !isOnCurrentSpace { isAway = true }
+    }
+
     /// Call when a scan did not find the window. Returns true if it should
     /// still be offered, because it is on another Space.
     public mutating func missing(at now: TimeInterval, lastSpaceChange: TimeInterval?) -> Bool {

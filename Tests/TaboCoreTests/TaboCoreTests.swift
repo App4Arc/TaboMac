@@ -763,3 +763,18 @@ final class CloseTests: XCTestCase {
         XCTAssertEqual(run([(0.2, .init(hasOthers: true))]), [.done])
     }
 }
+
+final class BroughtBackTests: XCTestCase {
+    func testAWindowBroughtBackOnAnotherSpaceIsNotClosed() {
+        var p = Presence(listedAt: 10)
+        p.broughtBack(isOnCurrentSpace: false)
+        XCTAssertTrue(p.missing(at: 11, lastSpaceChange: nil))
+        XCTAssertTrue(p.missing(at: 60, lastSpaceChange: nil))
+    }
+
+    func testOneOnThisSpaceThatIsMissingWasClosed() {
+        var p = Presence(listedAt: 10)
+        p.broughtBack(isOnCurrentSpace: true)
+        XCTAssertFalse(p.missing(at: 11, lastSpaceChange: nil))
+    }
+}

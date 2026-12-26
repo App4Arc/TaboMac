@@ -188,6 +188,12 @@ final class WindowScanner: @unchecked Sendable {
                     let title = old.element.value(kAXTitleAttribute)
                     if title.error == .invalidUIElement { continue }
                     if let text = title.value as? String { entry.item.title = text }
+                    if let flag = old.element.value(kAXMinimizedAttribute).value as? Bool {
+                        if entry.item.isMinimized, !flag, Spaces.isOnAny(id) == true {
+                            entry.presence.broughtBack(isOnCurrentSpace: Spaces.isOnCurrent(id) != false)
+                        }
+                        entry.item.isMinimized = flag
+                    }
                     // Still drawn: on its way to or from the Dock, not closed.
                     if !entry.presence.missing(at: now, lastSpaceChange: lastSpaceChange), !drawn.contains(id) { closed.insert(id) }
                     // On no Space at all: closed while we were elsewhere.
