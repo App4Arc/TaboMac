@@ -1,5 +1,5 @@
 import AppKit
-import UserNotifications
+@preconcurrency import UserNotifications
 import TaboCore
 
 /// Asks GitHub which TaboMac is the newest, and tells the user about a newer one.

@@ -1,0 +1,33 @@
+# Publishes files/TaboMac.dmg of the branch release-files as the release of its version,
+# in place of the one there. That file is built and signed on App4Arc's own Mac, so
+# macOS keeps the permissions people gave TaboMac when they update.
+name: Publish
+
+on: workflow_dispatch
+
+permissions: { contents: write }
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: release-files, path: from }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          sudo apt-get install -y -q p7zip-full >/dev/null
+          cp from/files/TaboMac.dmg . && 7z x -y -oopened TaboMac.dmg >/dev/null || true
+          read -r VERSION BUILD <<< "$(python3 -c "import plistlib; p = plistlib.load(open('Resources/Info.plist', 'rb')); print(p['CFBundleShortVersionString'], p['CFBundleVersion'])")"
+          INSIDE="$(find opened -path '*.app/Contents/Info.plist' | head -1)"
+          # The file must be this version and nothing else
+          cmp "$INSIDE" Resources/Info.plist
+          BINARY="$(dirname "$INSIDE")/MacOS/TaboMac"; file "$BINARY"
+          if strings "$BINARY" | grep "/Users/"; then echo "The app names a folder of the Mac it was built on"; exit 1; fi
+          sha256sum TaboMac.dmg
+          # Installed copies look for this line to see that the release is newer
+          { cat RELEASE.md; printf '\n\nBuild %s\n' "$BUILD"; } > notes.md
+          if gh release view "v$VERSION" >/dev/null 2>&1; then gh release delete "v$VERSION" --cleanup-tag --yes; sleep 5; fi
+          gh release create "v$VERSION" TaboMac.dmg --target "$GITHUB_SHA" --title "TaboMac $VERSION" --notes-file notes.md

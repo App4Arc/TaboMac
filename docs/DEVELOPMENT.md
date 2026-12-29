@@ -12,7 +12,7 @@ The first build makes a signing certificate on your Mac, so that macOS remembers
 
 ## Releases
 
-Raise `CFBundleVersion` in `Resources/Info.plist` by one, even if the version stays the same: installed copies compare that number with the "Build" line in the release. Write what is new in `RELEASE.md`, then run the **Build** workflow on main with "Publish" ticked.
+Raise `CFBundleVersion` in `Resources/Info.plist` by one, even if the version stays the same: installed copies compare that number with the "Build" line in the release. Write what is new in `RELEASE.md`, build the disk image on App4Arc's own Mac with `./make-dmg.sh`, push it as `files/TaboMac.dmg` to the branch `release-files`, and run the **Publish** workflow on main.
 
 ## Code
 
