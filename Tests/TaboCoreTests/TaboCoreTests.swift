@@ -973,4 +973,23 @@ final class ClosingCardsTests: XCTestCase {
             XCTAssertTrue(Limits.picture(of: bad, height: 500) == nil)
         }
     }
+
+    func testFindsNewerReleases() {
+        func release(_ tag: String, _ body: String, link: String = "https://github.com/App4Arc/TaboMac/releases/download/v1.0.0/TaboMac.dmg") -> Release? {
+            let json: [String: Any] = ["tag_name": tag, "body": body, "assets": [["name": "TaboMac.dmg", "browser_download_url": link]]]
+            return Release(json: try! JSONSerialization.data(withJSONObject: json), repository: "App4Arc/TaboMac", file: "TaboMac.dmg")
+        }
+        // The same version, published again.
+        XCTAssertEqual(release("v1.0.0", "New.\r\n\r\nBuild 17")?.isNewer(thanVersion: "1.0.0", build: "16"), true)
+        XCTAssertEqual(release("v1.0.0", "Build 17")?.isNewer(thanVersion: "1.0.0", build: "17"), false)
+        XCTAssertEqual(release("v1.0.0", "Build 9")?.isNewer(thanVersion: "1.0.0", build: "17"), false)
+        // Without a build, the version counts.
+        XCTAssertEqual(release("v1.0.10", "Building 5")?.isNewer(thanVersion: "1.0.9", build: "17"), true)
+        XCTAssertEqual(release("v1.0.0", "")?.isNewer(thanVersion: "1.0.0", build: "1"), false)
+        // Never anything from elsewhere.
+        XCTAssertNil(release("v1.0.1", "", link: "https://example.com/TaboMac.dmg"))
+        XCTAssertNil(release("v1.0.1", "", link: "https://github.com/App4Arc/TaboMac.evil/releases/download/v1/TaboMac.dmg"))
+        XCTAssertNil(release("latest", "Build 99"))
+        XCTAssertNil(Release(json: Data("<html>".utf8), repository: "App4Arc/TaboMac", file: "TaboMac.dmg"))
+    }
 }

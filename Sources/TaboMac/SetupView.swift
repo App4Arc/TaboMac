@@ -119,7 +119,7 @@ private struct SetupSidebar: View {
             }
             .padding(.top, 30)
             Spacer()
-            Text(Credit.text).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("© 2026 \(Credit.developer)").font(.system(size: 11)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 24)
         .padding(.top, 46)
@@ -235,24 +235,9 @@ private struct WelcomePage: View {
     }
 
     private var developer: some View {
-        HStack(spacing: 12) {
-            Text("A4")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Credit.text).font(.system(size: 13, weight: .semibold))
-                Link(Credit.url.host() ?? "", destination: Credit.url).font(.system(size: 11))
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("Version \(Credit.version)").font(.system(size: 11, weight: .medium))
-                Text("macOS 14 or later").font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .modifier(Card())
+        MakerCard(needs: "macOS 14 or later")
+            .padding(12)
+            .modifier(Card())
     }
 }
 
