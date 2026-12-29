@@ -98,7 +98,7 @@ struct SettingsView: View {
     @ObservedObject var extras: ExtrasStatus
     let relaunch: () -> Void
 
-    @AppStorage(Prefs.shortcut) private var shortcut = Shortcut.option
+    @AppStorage(Prefs.shortcut) private var shortcut = Shortcut.command
     @AppStorage(Prefs.showMinimized) private var showMinimized = true
     @AppStorage(Prefs.showHidden) private var showHidden = true
     @AppStorage(Prefs.showWindowless) private var showWindowless = true
@@ -163,6 +163,10 @@ struct SettingsView: View {
             Section("Switcher") {
                 Picker("Shortcut", selection: $shortcut) {
                     ForEach(Shortcut.allCases) { Text($0.label).tag($0) }
+                }
+                if shortcut != .option {
+                    Text("Takes the place of the Mac's own app switcher while TaboMac is open.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Toggle("Include minimized windows", isOn: $showMinimized)
                 Toggle("Include windows of hidden apps", isOn: $showHidden)

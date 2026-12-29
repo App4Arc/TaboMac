@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test
+      - name: Command + Tab reaches the app before macOS
+        run: swift Tests/command-tab.swift
       - name: Pictures of the app's windows
         continue-on-error: true
         run: |

@@ -63,7 +63,7 @@ enum Prefs {
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
-            shortcut: Shortcut.option.rawValue,
+            shortcut: Shortcut.command.rawValue,
             showMinimized: true,
             showHidden: true,
             showWindowless: true,
