@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var permissionTimer: Timer?
     private var setup: SetupWindow?
+    private var updateWatch: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
@@ -26,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Installer.handOver() { return }
         let isFirstRun = LoginItem.shared.turnOnOnce()
         addMenuBarIcon()
+        Updates.shared.start()
         switcher.onBegin = { [weak self] in self?.dock.dismiss() }
         dock.isBlocked = { [weak self] in self?.switcher.isActive ?? false }
         store.onUpdate = { [weak self] in
@@ -92,11 +95,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "TaboMac")
         let menu = NSMenu()
+        let update = menu.addItem(withTitle: "Download New Version…", action: #selector(downloadUpdate), keyEquivalent: "")
+        update.target = self
+        updateWatch = Updates.shared.$found.sink { found in
+            MainActor.assumeIsolated { update.isHidden = found == nil }
+        }
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "About TaboMac", action: #selector(openAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit TaboMac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
+    }
+
+    @objc private func downloadUpdate() { Updates.shared.download() }
+
+    @objc private func openAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: Credit.about])
     }
 
     @objc private func openSettings() {

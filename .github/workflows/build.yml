@@ -1,0 +1,63 @@
+# Builds TaboMac on a real Mac with every push, and publishes it when asked to:
+# Actions > Build > Run workflow, with the box ticked.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md', 'Design/pictures/**']
+  workflow_dispatch:
+    inputs:
+      release: { description: 'Publish this build as the release of its version, in place of the one there', type: boolean, default: false }
+      mac: { description: 'Machine, if GitHub has none of the newest free', type: string, default: macos-latest }
+
+permissions:
+  contents: read
+
+concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
+
+jobs:
+  build:
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - name: Pictures of the app's windows
+        continue-on-error: true
+        run: |
+          swift build
+          mkdir -p pictures
+          APP=pictures/TaboMac.app/Contents; mkdir -p $APP/MacOS $APP/Resources
+          cp .build/debug/TaboMac $APP/MacOS/; cp Resources/Info.plist $APP/; cp Resources/*.icns Resources/*.pdf $APP/Resources/ 2>/dev/null || true
+          codesign --force --sign - pictures/TaboMac.app
+          perl -e 'alarm 120; exec @ARGV' $APP/MacOS/TaboMac --pictures "$PWD/pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: Pictures, path: pictures/*.png }
+      - name: Universal app and disk image
+        run: |
+          chmod +x build.sh make-dmg.sh
+          ADHOC=1 UNIVERSAL=1 ./make-dmg.sh
+          lipo -archs build/TaboMac.app/Contents/MacOS/TaboMac
+          if strings - build/TaboMac.app/Contents/MacOS/TaboMac | grep -i "/Users/"; then echo "The app names a folder of the machine it was built on"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: TaboMac-dmg, path: build/TaboMac.dmg, if-no-files-found: error }
+
+  # The version and the build number come from Resources/Info.plist, the text from RELEASE.md.
+  # Installed copies look for the line "Build N" to see that this one is newer.
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: TaboMac-dmg, path: files }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          read -r VERSION BUILD <<< "$(python3 -c "import plistlib; p = plistlib.load(open('Resources/Info.plist', 'rb')); print(p['CFBundleShortVersionString'], p['CFBundleVersion'])")"
+          { cat RELEASE.md; printf '\n\nBuild %s\n' "$BUILD"; } > notes.md
+          if gh release view "v$VERSION" >/dev/null 2>&1; then gh release delete "v$VERSION" --cleanup-tag --yes; sleep 5; fi
+          gh release create "v$VERSION" files/TaboMac.dmg --target "$GITHUB_SHA" --title "TaboMac $VERSION" --notes-file notes.md

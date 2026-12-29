@@ -107,10 +107,27 @@ struct SettingsView: View {
     @AppStorage(Prefs.musicControls) private var musicControls = true
     @AppStorage(Prefs.calendarEvents) private var calendarEvents = true
     @AppStorage(Prefs.showHints) private var showHints = true
+    @AppStorage(Prefs.checksForUpdates) private var checksForUpdates = true
     @ObservedObject private var login = LoginItem.shared
+    @ObservedObject private var updates = Updates.shared
 
     var body: some View {
         Form {
+            if updates.found != nil {
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle.fill").font(.title2).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("A new version of TaboMac is ready").fontWeight(.semibold)
+                            Text("Your settings stay as they are.").font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Download") { updates.download() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
             Section {
                 PermissionRow(title: Permissions.accessPaneName,
                               detail: accessDetail, isOn: status.access == .allApps,
@@ -197,18 +214,28 @@ struct SettingsView: View {
                 Tip(keys: "Esc", text: "Stay where you are")
             }
 
-            Section {} footer: {
-                VStack(spacing: 2) {
-                    Text("TaboMac \(Credit.version) (\(Credit.build))")
-                    Link(Credit.text, destination: Credit.url).help(Credit.url.absoluteString)
+            Section("About") {
+                Toggle("Look for new versions", isOn: $checksForUpdates)
+                HStack {
+                    Text(updateText).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check now") { updates.check() }.disabled(updates.status == .checking)
                 }
                 .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+                MakerCard().padding(.vertical, 4)
             }
         }
         .formStyle(.grouped)
         .frame(width: 500, height: 760)
+    }
+
+    private var updateText: String {
+        switch updates.status {
+        case .checking: return "Looking…"
+        case .failed: return "GitHub could not be reached."
+        case .upToDate: return "You have the newest version."
+        case .idle: return updates.found == nil ? "Asks GitHub. Nothing about you is sent." : "A new version is ready."
+        }
     }
 
     private var accessDetail: String {

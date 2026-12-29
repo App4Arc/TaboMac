@@ -7,6 +7,10 @@ enum TaboMacMain {
     static func main() {
         #if DEBUG
         if let path = Diagnose.outputPath { return Diagnose.run(writingTo: path) }
+        if Pictures.folder != nil {
+            Task { await Pictures.take() }
+            return NSApplication.shared.run()
+        }
         #endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -17,11 +21,26 @@ enum TaboMacMain {
 }
 
 enum Credit {
-    static let text = "Developed by App4Arc"
-    static let url = URL(string: "https://app4arc.com")!
+    static let developer = "App4Arc"
+    static let site = URL(string: "https://app4arc.com")!
+    static let email = "mail@app4arc.com"
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     /// Tells copies apart. It only ever goes up.
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+
+    /// For the About window, with links that work.
+    static var about: NSAttributedString {
+        let middle = NSMutableParagraphStyle()
+        middle.alignment = .center
+        middle.lineSpacing = 3
+        let base: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor, .paragraphStyle: middle]
+        let text = NSMutableAttributedString(string: "Switch windows, the Windows way\nDeveloped by \(developer)\n", attributes: base)
+        for (words, link) in [(site.host ?? "", site), (email, URL(string: "mailto:\(email)")!)] {
+            if words == email { text.append(NSAttributedString(string: "  ·  ", attributes: base)) }
+            text.append(NSAttributedString(string: words, attributes: base.merging([.link: link]) { $1 }))
+        }
+        return text
+    }
 }
 
 enum Prefs {
@@ -34,6 +53,9 @@ enum Prefs {
     static let lastWindow = "lastWindow"
     static let musicControls = "musicControls"
     static let calendarEvents = "calendarEvents"
+    static let checksForUpdates = "checksForUpdates"
+    /// The release macOS has shown its message for.
+    static let toldAboutUpdate = "toldAboutUpdate"
     /// Opening at login was turned on once, or the user chose.
     static let loginDecided = "loginDecided"
     /// The disk image to eject after installing.
@@ -49,7 +71,8 @@ enum Prefs {
             dockPreviews: true,
             lastWindow: LastWindowChoice.quit.rawValue,
             musicControls: true,
-            calendarEvents: true
+            calendarEvents: true,
+            checksForUpdates: true
         ])
     }
 }
