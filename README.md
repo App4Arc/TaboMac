@@ -149,4 +149,4 @@ Sources/TaboMac/
 
 ---
 
-Developed by [App4Arc](https://app4arc.vercel.app)
+Developed by [App4Arc](https://app4arc.com)
