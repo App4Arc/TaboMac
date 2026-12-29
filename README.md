@@ -19,7 +19,7 @@ The Mac's own ⌘ Tab only switches between apps. TaboMac shows the windows them
 
 You need a Mac with **Apple silicon** and **macOS 14 or later**. So far TaboMac has only been tested on macOS 27.3.1.
 
-1. Download **TaboMac.dmg** from the [Releases](https://github.com/mahmudulmashrafe/TaboMac/releases) page and open it.
+1. Download **TaboMac.dmg** from the [Releases](https://github.com/App4Arc/TaboMac/releases) page and open it.
 2. Double-click **Install TaboMac**.
 3. TaboMac is not notarized by Apple, so macOS blocks it the first time. Close the message, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
 4. The setup assistant opens:
@@ -149,4 +149,4 @@ Sources/TaboMac/
 
 ---
 
-Developed by [App4Arc](https://app4arc.mahmudulmashrafe.com)
+Developed by [App4Arc](https://app4arc.vercel.app)

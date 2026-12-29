@@ -18,7 +18,7 @@ enum TaboMacMain {
 
 enum Credit {
     static let text = "Developed by App4Arc"
-    static let url = URL(string: "https://app4arc.mahmudulmashrafe.com")!
+    static let url = URL(string: "https://app4arc.vercel.app")!
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     /// Tells copies apart. It only ever goes up.
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
